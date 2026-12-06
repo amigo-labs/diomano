@@ -8,7 +8,7 @@
  * fills and empties* as matter moves, which is the diegetic budget display §4.2
  * asks for, and it glows brighter with mana.
  *
- * # The mouse points, the keys act
+ * # The pointer aims, a held button acts
  *
  * Raise/lower is the constant verb — roughly 90% of playtime — and it must stay
  * frictionless (§8). It used to be a left-drag, and a drag is the wrong shape
@@ -16,12 +16,15 @@
  * both at once. One terrace was 14 px and a cell is about 20 at the default
  * zoom, so three terraces smeared across two cells and a hill came out a ridge.
  *
- * Now the pointer only aims the hand and `R` / `F` do the work under it, paced
- * by the simulation's clock: a tap is exactly one terrace, a hold is a hill,
- * and moving the mouse *while* holding is the deliberate way to draw a ridge.
- * The left button is therefore free for the magnet with no click-versus-drag
- * test to get wrong — that test, comparing a residue of the drag accumulator,
- * is what once made nearly every stroke end by teleporting the population.
+ * Now the pointer only aims the hand and a held button does the work under it,
+ * paced by the simulation's clock: the left button (or `R`) raises, the right
+ * button (or `F`) lowers. A tap is exactly one terrace, a hold is a hill, and
+ * moving the mouse *while* holding is the deliberate way to draw a ridge. How
+ * far the pointer travels decides nothing, which was the drag's defect. The
+ * magnet lives in the power menu with the other powers, so there is no
+ * click-versus-hold test to get wrong — that test, comparing a residue of the
+ * drag accumulator, is what once made nearly every stroke end by teleporting
+ * the population.
  *
  * # The hand takes what it is dipped into
  *
@@ -56,17 +59,6 @@ import { MOD, POWER, VERB } from "./verbs";
  * a hold feel identical.
  */
 const HOLD_TICKS = 2;
-
-/**
- * A left press that strays less than this (squared pixels) still places the
- * magnet.
- *
- * The button no longer does anything else, so this is not a click-versus-drag
- * test any more — it is only the guard against a hand shifting on the mouse
- * during a two-handed orbit. It therefore has no time limit: holding the button
- * still means the magnet, however long you take about it.
- */
-const CLICK_SLOP_SQ = 5 * 5;
 
 export interface Target {
   face: number;
@@ -386,20 +378,25 @@ export function createHand(
   let stalled = false;
   /** `HAND_CAPACITY`, a constant of the build; read once. */
   const capacity = sim.e.dio_hand_capacity();
-  /** Where the left press started — see `CLICK_SLOP_SQ`. */
-  let downX = 0;
-  let downY = 0;
-  let pressing = false;
-  let movedSq = 0;
+  /**
+   * The mouse buttons as sculpt keys: left raises, right lowers. Held, like
+   * `R` and `F`, and paced by the same tick — the pointer still only aims, so
+   * a hold on one spot is a hill and a hold while moving is a ridge.
+   */
+  let mouseRaise = false;
+  let mouseLower = false;
   /** `performance.now()` until which the palm shows the refusal flash. */
   let flashUntil = 0;
   /** Set while the radial menu is open; see `setSuppressed`. */
   let suppressed = false;
 
-  /** Whether a sculpt key is down, and which way it goes. */
+  const raiseHeld = (): boolean => mouseRaise || keys.held(CODE.raise);
+  const lowerHeld = (): boolean => mouseLower || keys.held(CODE.lower);
+
+  /** Whether a sculpt key or button is down, and which way it goes. */
   const sculptDirection = (): number => {
-    const raise = keys.held(CODE.raise);
-    const lower = keys.held(CODE.lower);
+    const raise = raiseHeld();
+    const lower = lowerHeld();
     // Both down cancels rather than picking one: the player is between keys.
     if (raise === lower) return 0;
     return raise ? 1 : -1;
@@ -511,48 +508,6 @@ export function createHand(
     pointer.y = -(ev.clientY / innerHeight) * 2 + 1;
     updateTarget();
   });
-  canvas.addEventListener("pointermove", (ev) => {
-    if (pressing) {
-      const dx = ev.clientX - downX;
-      const dy = ev.clientY - downY;
-      movedSq = Math.max(movedSq, dx * dx + dy * dy);
-    }
-  });
-
-  canvas.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0) return;
-    pressing = true;
-    downX = ev.clientX;
-    downY = ev.clientY;
-    movedSq = 0;
-    canvas.setPointerCapture(ev.pointerId);
-  });
-
-  const endPress = (ev: PointerEvent): void => {
-    // Only the left button ends a left press. A mouse shares one pointer across
-    // its buttons, so a right click while the left is down used to arrive here
-    // and place a magnet nobody asked for.
-    if (ev.type === "pointerup" && ev.button !== 0) return;
-    if (!pressing) return;
-    pressing = false;
-    // The papal magnet, the only command in the game (§5.1). The press has
-    // nothing to compete with on this button now; it only has to have stayed
-    // put, so that a hand shifting on the mouse mid-orbit is not a placement.
-    if (ev.type === "pointerup" && movedSq < CLICK_SLOP_SQ && current) {
-      sim.push(player, VERB.MAGNET, current.face, current.x, current.y, 0);
-      onCast?.(VERB.MAGNET);
-    }
-    // Keep the capture while any other button is still down, exactly as
-    // `camera.ts` does: releasing it here on a left-button-up mid-right-orbit
-    // undid that guard from the other side, and the rest of the orbit was lost
-    // the moment the pointer left the canvas.
-    if (ev.buttons === 0 && canvas.hasPointerCapture(ev.pointerId)) {
-      canvas.releasePointerCapture(ev.pointerId);
-    }
-  };
-  canvas.addEventListener("pointerup", endPress);
-  canvas.addEventListener("pointercancel", endPress);
-
   // The sculpt keys. A press owes one step immediately — see `pendingTap` — and
   // `beforeTick` takes over for as long as the key stays down.
   const press = (direction: number): void => {
@@ -565,6 +520,32 @@ export function createHand(
   keys.onPress(CODE.raise, () => press(1));
   keys.onPress(CODE.lower, () => press(-1));
 
+  // The same two verbs on the mouse: left builds, right digs. The magnet moved
+  // into the power menu with every other power, so neither button has a click
+  // to tell apart from a hold — the test that once ended strokes by teleporting
+  // the population has nothing to decide here.
+  canvas.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 && ev.button !== 2) return;
+    if (ev.button === 0) mouseRaise = true;
+    else mouseLower = true;
+    canvas.setPointerCapture(ev.pointerId);
+    press(ev.button === 0 ? 1 : -1);
+  });
+  // Read off `buttons` rather than off which button the event names: a release
+  // that happened where the page could not see it shows up in the next move,
+  // and a button never seen going up would dig until it was pressed again.
+  const readButtons = (ev: PointerEvent): void => {
+    const gone = ev.type === "pointercancel";
+    mouseRaise = mouseRaise && !gone && (ev.buttons & 1) !== 0;
+    mouseLower = mouseLower && !gone && (ev.buttons & 2) !== 0;
+    if (ev.type !== "pointermove" && ev.buttons === 0 && canvas.hasPointerCapture(ev.pointerId)) {
+      canvas.releasePointerCapture(ev.pointerId);
+    }
+  };
+  canvas.addEventListener("pointermove", readButtons);
+  canvas.addEventListener("pointerup", readButtons);
+  canvas.addEventListener("pointercancel", readButtons);
+
   // A tap owed at the moment the keyboard goes away is a tap nobody is
   // waiting for. `keys.ts` releases the held set on blur and on the tab going
   // hidden; the owed step lives here, and left alone it fired at the match's
@@ -573,6 +554,8 @@ export function createHand(
   // browser can hide a tab without blurring its window.
   const forgetTap = (): void => {
     pendingTap = 0;
+    mouseRaise = false;
+    mouseLower = false;
   };
   addEventListener("blur", forgetTap);
   document.addEventListener("visibilitychange", () => {
@@ -606,7 +589,7 @@ export function createHand(
       // down on the way. Read off the keys themselves rather than off
       // `sculptDirection()`, which is also 0 when *neither* is held — and that
       // is exactly when a tap shorter than a tick still has to happen.
-      if (keys.held(CODE.raise) && keys.held(CODE.lower)) pendingTap = 0;
+      if (raiseHeld() && lowerHeld()) pendingTap = 0;
       // The tap owed by a keypress goes first and unconditionally: it is what
       // makes a press shorter than a tick still worth one terrace.
       let step = pendingTap;
@@ -852,7 +835,8 @@ export function createHand(
       holdCooldown = 0;
       reported = false;
       stalled = false;
-      pressing = false;
+      mouseRaise = false;
+      mouseLower = false;
       flashUntil = 0;
     },
   };

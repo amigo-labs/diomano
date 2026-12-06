@@ -850,26 +850,26 @@ numbers in this document, replacing the `[START]` values.
 
 - **No persistent HUD.** The god has no body, only a hand — cursor, matter
   carrier and influence indicator in one. The one exception is the *transient*
-  radial power menu below, which exists only between its opening right-click
+  radial power menu below, which exists only between its opening
   and its close. (This narrows the original "no HUD" pillar: the gesture
   alphabet it described was retired by user decision in favour of a menu.)
 - Mana, held matter and influence reach are all communicated diegetically.
 
-**Controls.** The mouse points and the keys act (user decision; see
-`docs/specs/verbs.md` for why the raise/lower drag was retired). The right
+**Controls.** The pointer aims and a held button acts (user decisions; see
+`docs/specs/verbs.md` for why the raise/lower drag was retired, and why the
+verbs moved from keys alone to the mouse buttons on 2026-12-06). The middle
 button carries both camera and casting: a drag orbits, a click (under 5 px of
 travel, under 400 ms) opens the radial power menu at the cursor.
 
 | Input | Verb |
 |---|---|
-| `R` / `F` (hold) | raise / lower land under the hand |
-| click (left) | place papal magnet |
-| drag (right) | orbit the planet |
-| click (right), or `Space` | open the power menu |
+| left / right button (hold), or `R` / `F` | raise / lower land under the hand |
+| click (middle), or `Space` | open the power menu |
+| drag (middle) | orbit the planet |
 | menu slice | magnet · earthquake · (swamp) · volcano · flood · champion · armageddon |
 | shift | thrown variant |
 | `B` | cycle increased / extreme |
-| `W A S D` / arrows, `Q` / `E` | orbit, zoom |
+| `W A S D` / arrows, `Q` / `E`, wheel | orbit, zoom |
 
 The menu snapshots the cell under the cursor when it opens and casts there;
 flood, champion and armageddon ignore the target in the sim anyway. Slices

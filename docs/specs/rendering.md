@@ -316,11 +316,11 @@ Two further consequences of tilting:
 
 ### Controls
 
-- **Right or middle drag orbits; a right *click* opens the power menu.** The
+- **Middle drag orbits; a middle *click* or `Space` opens the power menu**
+  (left and right build and dig since 2026-12-06, `verbs.md`). The
   qualifier this bullet used to carry ("until a spiral arms gesture mode") is
   gone with the recogniser it referred to: there is no gesture mode to arm, and
-  the drag/click split is the same 5 px, 400 ms test the left button uses for the
-  magnet.
+  the drag/click split is a 5 px, 400 ms test on the middle button alone.
 - **The orbit is unbounded in both axes.** There used to be a 0.49pi pitch clamp,
   which meant that dragging north eventually just *stopped* — a globe you could
   not walk over the top of. What it was really guarding was the `lookAt` basis
@@ -566,6 +566,15 @@ whose other caller passes CSS pixels, counting DPR twice.
 - Night side with emissive settlement lights. ✅ — and it is not decoration:
   with no HUD, the night hemisphere is otherwise the one place where you cannot
   read who holds what.
+- **One sun for everything** (2026-12-06). `dioSunColour(mu)` in `SKY_GLSL`
+  reddens direct light as the sun sinks towards the local horizon; terrain,
+  sea, clouds and instanced objects all read it, so the terminator is a band
+  of amber and not noon cut off at a line. The cloud shadow falls on the sea
+  and on objects as well as on the ground, objects go dark behind the planet
+  (three's directional light knows nothing of the sphere), clouds shade
+  themselves with one extra noise sample towards the sun, and the sea carries
+  a wide glitter lobe under the sun's glint. No shadow map; that is still
+  deferred below.
 - Cloud shell with ground shadows. ✅ — the terrain shader samples the *same*
   noise function the cloud shell draws with, exported once as
   `CLOUD_NOISE_GLSL`. Two copies would drift, and the symptom would be shadows
@@ -755,7 +764,7 @@ thresholds nothing.
 A plain weighted sum is correct and still wrong to look at: it fades linearly over
 exactly one cell, which reads as an airbrushed grid rather than as ground. Each
 weight is therefore offset by its own band of the 3D noise the rest of the shader
-already uses and then raised to a power (`SPLAT_SPREAD` 0.42, `SPLAT_SHARP` 3.0).
+already uses and then raised to a power (`SPLAT_SPREAD` 0.50, `SPLAT_SHARP` 4.0).
 The boundary becomes an interlocking fringe that follows the noise field instead
 of the cell grid — which was the point, since the grid was the complaint.
 
@@ -834,8 +843,10 @@ scoreboard.
 
 ## Assets
 
-Everything is procedural: shaders, geometry, audio, starfield. No purchased
-textures, no third-party models, no licensing exposure.
+Shaders, geometry, audio and starfield are procedural. The exceptions are the
+five CC0 ground maps in `web/public/tex` (810 KB) and two CC0 models, listed
+with their sources in `docs/ASSETS.md`; nothing purchased, no licensing
+exposure. The payload figures below predate them.
 
 Measured payload: **197 KB wasm (34 KB gzipped)**, 487 KB Three.js (122 KB
 gzipped), 60 KB app (19 KB gzipped). Total ≈ **175 KB compressed**, against a

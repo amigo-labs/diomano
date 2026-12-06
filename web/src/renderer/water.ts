@@ -33,7 +33,7 @@
 
 import * as THREE from "three";
 import type { Sim } from "../main";
-import { SKY_GLSL } from "./atmosphere";
+import { CLOUD_NOISE_GLSL, SKY_GLSL } from "./atmosphere";
 import { WATER_GOD } from "./palette";
 import { BASE_RADIUS } from "./scale";
 import { SURF_GLSL } from "./surf";
@@ -153,7 +153,10 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uGodB;
   uniform float uWarning;
   uniform float uSurge;
+  uniform float uCloudTime;
+  uniform float uCloudFade;
 
+  ${CLOUD_NOISE_GLSL}
   ${SKY_GLSL}
   ${SURF_GLSL}
 
@@ -207,7 +210,15 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 deep = vec3(0.02, 0.07, 0.16);
     vec3 body = mix(deep, shallow, transmit);
     float day = max(dot(n, uSunDirection), 0.0);
-    body *= 0.45 + day * 0.70;
+    // The clouds shade the sea as they shade the land (planet.ts): a shadow
+    // that stopped at the coastline said the two were lit by different suns.
+    float shadow = 1.0;
+    if (uTier > 1.5) {
+      shadow -= dioClouds(up, uCloudTime) * 0.28 * uCloudFade;
+    }
+    day *= shadow;
+    vec3 sun = dioSunColour(dot(up, uSunDirection));
+    body *= 0.45 + day * 0.70 * sun / vec3(1.16, 1.08, 0.86);
 
     body = mix(body, body * mix(uGodB, uGodA, clamp(vInfluence * 0.5 + 0.5, 0.0, 1.0)),
                min(abs(vInfluence) * 0.5, 0.14));
@@ -220,8 +231,13 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     if (uTier > 1.5) {
       vec3 h = normalize(uSunDirection + viewDir);
-      float spec = pow(max(dot(n, h), 0.0), 320.0);
-      colour += spec * vec3(0.40, 0.38, 0.30);
+      float nh = max(dot(n, h), 0.0);
+      // Two lobes: the tight glint of the sun itself, and the wide, faint
+      // glitter path under it that a rippled sea spreads the sun into. The
+      // second is what says "water" from orbit; both take the sun's colour
+      // and both go out under a cloud.
+      float spec = pow(nh, 320.0) * 0.36 + pow(nh, 36.0) * 0.07;
+      colour += spec * sun * shadow * step(0.0, dot(up, uSunDirection));
     }
 
     // Foam where the water is moving fast enough to erode (§4.4). Driven by the
@@ -287,6 +303,8 @@ export function createWater(sim: Sim, view: View): Water {
       uTime: view.time,
       uWarning: view.warning,
       uSurge: view.surge,
+      uCloudTime: view.cloudTime,
+      uCloudFade: view.cloudFade,
       uTier: { value: 2 },
       uGodA: { value: new THREE.Color(...WATER_GOD[0]) },
       uGodB: { value: new THREE.Color(...WATER_GOD[1]) },

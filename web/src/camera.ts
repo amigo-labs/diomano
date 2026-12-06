@@ -164,8 +164,8 @@ export function createCamera(canvas: HTMLCanvasElement, keys: Keys): OrbitCamera
   const onPointerDown = (ev: PointerEvent): void => {
     // Any press ends the intro tour — the player's intent wins.
     introActive = false;
-    // Middle or right button pans; the left button is the magnet (`hand.ts`).
-    if (ev.button !== 2 && ev.button !== 1) return;
+    // The middle button orbits; left and right are the hand's (`hand.ts`).
+    if (ev.button !== 1) return;
     // Middle-click is platform autoscroll on some browsers, and that fires on
     // mousedown regardless of what the pointer handler does afterwards.
     ev.preventDefault();
@@ -182,7 +182,7 @@ export function createCamera(canvas: HTMLCanvasElement, keys: Keys): OrbitCamera
     // `pointerup` ever arrived: a release while focus was elsewhere, or after
     // the OS took the capture, is never delivered, and the planet used to
     // follow the bare pointer until the next right click.
-    if (panning && (ev.buttons & 6) === 0) panning = false;
+    if (panning && (ev.buttons & 4) === 0) panning = false;
     if (!panning) return;
     // Sensitivity tracks distance, so a pixel of drag moves about the same
     // amount of ground at every zoom level.
@@ -213,7 +213,7 @@ export function createCamera(canvas: HTMLCanvasElement, keys: Keys): OrbitCamera
     // The orbit ends when neither orbiting button is held any more (bit 2 is
     // the right button, bit 4 the middle one), not on any non-left release:
     // letting go of the middle button used to end a right-drag in progress.
-    if (ev.type === "pointercancel" || (ev.buttons & 6) === 0) panning = false;
+    if (ev.type === "pointercancel" || (ev.buttons & 4) === 0) panning = false;
     // Keep the capture while any button is still down: letting go of the left
     // button mid-orbit used to release it, and the rest of the right-drag was
     // lost the moment the pointer left the canvas.
@@ -266,7 +266,7 @@ export function createCamera(canvas: HTMLCanvasElement, keys: Keys): OrbitCamera
     panning = false;
   });
   canvas.addEventListener("wheel", onWheel, { passive: false });
-  // The right button orbits (drag) and opens the power menu (click), so the
+  // The right button digs, so the
   // browser menu is in the way either way.
   canvas.addEventListener("contextmenu", (ev) => ev.preventDefault());
 

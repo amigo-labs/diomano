@@ -44,24 +44,26 @@ collapsed.
 
 ## Controls
 
-No persistent HUD. The hand is the interface — cursor, matter carrier and mana
+The hand is the interface — cursor, matter carrier and mana
 indicator in one. It visibly fills as you dig and empties as you build, because
 material is conserved and a full hand cannot dig. Powers are cast from a
-transient radial menu on right-click.
+transient radial menu on `Space` or a middle click.
 
-**The mouse points, the keys act.** Raise/lower used to be a left-drag, where
-vertical travel decided how much and the pointer decided where — both at once,
-so a hill came out a ridge. Now the pointer only aims the hand.
+**The pointer aims, a held button acts.** Left builds, right digs, and how long
+you hold decides how much. Raise/lower used to be a left-drag, where vertical
+travel decided how much and the pointer decided where — both at once, so a hill
+came out a ridge; then it was `R` / `F` only, with the magnet on the left
+button. The magnet now sits in the power menu with the other powers, and the
+two buttons belong to the one verb that is 90% of the game.
 
 | Input | Verb |
 |---|---|
-| `R` / `F` | raise / lower land under the hand; hold to keep going |
-| left click | place the papal magnet — the only command in the game |
-| right click or `Space` | open the power menu: magnet, earthquake, volcano, flood, champion, armageddon |
-| `W` `A` `S` `D` or arrows | orbit the planet |
-| `Q` / `E`, or the wheel | closer / further |
-| middle or right drag | orbit the planet |
-| `F` over water / lava | the empty hand takes what is under it: water or lava instead of earth |
+| left button (hold) | raise land under the hand |
+| right button (hold) | lower it; over water / lava the empty hand takes that instead of earth |
+| `Space` or middle click | open the power menu: magnet, earthquake, swamp, volcano, flood, champion, armageddon |
+| `W` `A` `S` `D`, arrows, or middle drag | orbit the planet |
+| the wheel, or `Q` / `E` | closer / further |
+| `R` / `F` | raise / lower without the mouse |
 | shift | thrown: a wider footprint at the impact point |
 | `B` | brush size: normal → increased → extreme |
 | `+` `=` `-` `M` | louder / quieter / mute |
@@ -80,8 +82,9 @@ islands, raising the ground between them is the player's job.
 
 ## What is not here
 
-No netcode. Phase 7 is deliberately unbuilt: no WebRTC, no lockstep, no command
-frames on a wire, no Durable Objects. The simulation already advances by
+No network play. Phase 7 is half built: lockstep and command frames exist and
+run over a loopback `Transport` (`web/src/netcode`, `just verify-lockstep`), but
+there is no WebRTC, no signalling and no Durable Objects. The simulation already advances by
 `tick(commands: &[Command])` and nothing else, so netcode is later a transport
 concern — and `just verify-cross` is the evidence that it will be worth starting.
 

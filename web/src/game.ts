@@ -164,8 +164,8 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   scene.add(hand.group, effects.group, indicators.group);
   /** High-water mark in the simulation's verb-event ring. */
   let seenVerbEvents = sim.e.dio_verb_events_written() >>> 0;
-  // The power menu replaces the gesture recogniser: a right-*click* (right-
-  // *drag* stays the orbit) opens a radial menu at the cursor, and a chosen
+  // The power menu replaces the gesture recogniser: Space or a middle-*click*
+  // (middle-*drag* is the orbit) opens a radial menu at the cursor, and a chosen
   // power casts at the cell that was under the cursor when it opened.
   const radial = createRadial(canvas, sim, LOCAL_PLAYER, hand, keys, {
     cast(verb, modifier, target) {

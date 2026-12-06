@@ -283,10 +283,11 @@ async function main() {
      * is once the camera has moved and put the pointer there.
      */
     const aimAt = async (cell) => {
-      // A middle click first: any press ends the opening tour, and while the
-      // tour is running it owns the camera and would override the aim on the
-      // next frame. Middle has no verb of its own, so nothing else happens.
-      await page.mouse.click(CENTRE.x, CENTRE.y, { button: "middle" });
+      // A wheel event of no distance first: any wheel ends the opening tour,
+      // and while the tour is running it owns the camera and would override
+      // the aim on the next frame. Zero travel zooms nowhere, and every mouse
+      // button has a verb of its own now.
+      await page.mouse.wheel(0, 0);
       await read((c) => window.diomano.aimAtCell(c.face, c.x, c.y), cell);
       await ticks(3);
       const at = await read((c) => window.diomano.cellScreen(c.face, c.x, c.y), cell);
@@ -616,11 +617,50 @@ async function main() {
       `ring ${r0?.toFixed(3)} -> ${r1?.toFixed(3)} -> ${r2?.toFixed(3)} -> ${r3?.toFixed(3)}`,
     );
 
-    // --- 10. left click places the magnet ----------------------------------
-    await page.mouse.click(CENTRE.x + 30, CENTRE.y - 20);
+    // --- 10. the mouse buttons sculpt, and the menu places the magnet -------
+    //
+    // Right digs and left builds, on the cell under the hand, exactly as `F`
+    // and `R` do; neither places a magnet any more.
+    // Not on `landCell`: the checks above dug and filled it until the
+    // simulation refused, so a button held there measures that refusal.
+    await page.mouse.move(CENTRE.x + 30, CENTRE.y - 20);
+    await ticks(2);
+    const m0 = await state();
+    await page.mouse.down({ button: "right" });
+    await ticks(6);
+    await page.mouse.up({ button: "right" });
+    await ticks(2);
+    const m1 = await state();
+    check("holding the right button digs", m1.hand > m0.hand, `hand ${m0.hand} -> ${m1.hand}`);
+    await page.mouse.down({ button: "left" });
+    await ticks(6);
+    await page.mouse.up({ button: "left" });
+    await ticks(2);
+    const m2 = await state();
+    check("holding the left button builds", m2.hand < m1.hand, `hand ${m1.hand} -> ${m2.hand}`);
+    await ticks(4);
+    const m3 = await state();
+    check(
+      "a released button stops sculpting, and no click places a magnet",
+      m3.hand === m2.hand && m3.magnet === 0,
+      `hand ${m2.hand} -> ${m3.hand}, magnet ${m3.magnet}`,
+    );
+    await page.mouse.click(CENTRE.x, CENTRE.y, { button: "middle" });
+    const byMiddle = await becomes((want) => window.diomano.radial.open === want, true);
+    check("a middle click opens the power menu", byMiddle, byMiddle ? "" : "it stayed closed");
+    const magnetSlice = byMiddle ? await page.$(".radial-slice") : null;
+    if (magnetSlice) {
+      const box = await magnetSlice.boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    }
+    await ensureMenuClosed();
     await ticks(3);
     const magnet = await state();
-    check("a left click places the magnet", magnet.magnet === 1, `active ${magnet.magnet}`);
+    check(
+      "the menu's first slice places the magnet",
+      magnet.magnet === 1,
+      `active ${magnet.magnet}`,
+    );
 
     // --- 11. blur releases held keys ---------------------------------------
     await page.keyboard.down("f");
@@ -674,7 +714,7 @@ async function main() {
     const startUp = await upY();
     const sidewaysHere = await wheelToward();
     const side = Math.sign(startUp) || 1;
-    // Carried over the pole by right-dragging rather than by holding W or S.
+    // Carried over the pole by middle-dragging rather than by holding W or S.
     // Keyboard pitch runs on frame time: a budget of sim ticks ran out short
     // of the pole on a busy machine, and a real-time wait overshot it between
     // two slow frames — the check measured the machine's load, on `main` as
@@ -686,14 +726,14 @@ async function main() {
       for (let stroke = 0; stroke < 12; stroke++) {
         const y0 = CENTRE.y - 120 * dir;
         await page.mouse.move(CENTRE.x, y0);
-        await page.mouse.down({ button: "right" });
+        await page.mouse.down({ button: "middle" });
         let reached = false;
         for (let k = 1; k <= 12 && !reached; k++) {
           await page.mouse.move(CENTRE.x, y0 + 20 * k * dir);
           await ticks(2);
           reached = done(await upY());
         }
-        await page.mouse.up({ button: "right" });
+        await page.mouse.up({ button: "middle" });
         await ensureMenuClosed();
         if (reached) return;
       }
@@ -715,12 +755,12 @@ async function main() {
 
     // --- 14. an orbit whose release was never seen does not carry on -------
     //
-    // The right button can come up where the page cannot see it — focus taken
+    // The middle button can come up where the page cannot see it — focus taken
     // mid-drag, capture lost to the OS. The next move then arrives with no
     // orbit button held, and the orbit must end there rather than follow the
-    // bare pointer until the next right click.
+    // bare pointer until the next middle press.
     await page.mouse.move(CENTRE.x, CENTRE.y);
-    await page.mouse.down({ button: "right" });
+    await page.mouse.down({ button: "middle" });
     await page.mouse.move(CENTRE.x + 40, CENTRE.y, { steps: 4 });
     const orbiting = await read(() => window.diomano.camera.panning);
     const released = await read(
@@ -740,12 +780,12 @@ async function main() {
       },
       { x: CENTRE.x + 60, y: CENTRE.y },
     );
-    await page.mouse.up({ button: "right" });
+    await page.mouse.up({ button: "middle" });
     await ensureMenuClosed();
     check(
       "a move with no orbit button held ends the orbit",
       orbiting && released,
-      orbiting ? (released ? "" : "the camera kept orbiting") : "the right drag never orbited",
+      orbiting ? (released ? "" : "the camera kept orbiting") : "the middle drag never orbited",
     );
 
     // --- 15. holding F1 toggles the control list once -----------------------

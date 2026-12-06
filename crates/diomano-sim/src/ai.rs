@@ -1231,6 +1231,22 @@ mod tests {
         assert!(strikes(&mut w, 9_999, 2_000) > 0, "a rich opponent never strikes");
     }
 
+    /// `pacing.md` §5, for the opponent the client ships: whatever the level,
+    /// the opening belongs to building. No quake, volcano or swamp is cast
+    /// before the first wave has landed, however much mana there is for one.
+    #[test]
+    fn the_shipped_opponent_strikes_nothing_before_the_first_wave_has_landed() {
+        for level in [LEVEL_EASY, LEVEL_NORMAL, LEVEL_HARD] {
+            let mut w = ai_world();
+            w.cfg.ai_level = [level; PLAYERS];
+            assert_eq!(
+                strikes(&mut w, 9_999, 3_000),
+                0,
+                "a level-{level} opponent struck before the first wave"
+            );
+        }
+    }
+
     #[test]
     fn a_normal_opponent_swamps_between_its_quakes_and_an_easy_one_never_does() {
         let run = |level: u8| {

@@ -65,15 +65,12 @@ export const POWER = {
  * code and comments stay English.
  */
 export const CONTROLS: readonly (readonly [string, string])[] = [
-  ["R / F", "Land heben / senken — halten formt weiter"],
-  ["Klick (links)", "Magnet setzen: dein Volk folgt ihm"],
-  ["Rechtsklick / Leertaste", "Kraftmenü öffnen — Kräfte kosten Mana"],
-  ["W A S D / Pfeile", "Planet drehen"],
-  ["Q / E · Mausrad", "näher / weiter"],
-  [
-    "F über Wasser / Lava",
-    "schöpft Wasser / Lava statt Erde — die leere Hand nimmt, was unter ihr liegt",
-  ],
+  ["Linke Maustaste", "Land heben — halten formt weiter"],
+  ["Rechte Maustaste", "Land senken — über Wasser / Lava schöpft die leere Hand davon"],
+  ["Leertaste / Mittelklick", "Kraftmenü: Magnet und Kräfte — Kräfte kosten Mana"],
+  ["W A S D / Pfeile · mittlere Taste ziehen", "Planet drehen"],
+  ["Mausrad · Q / E", "näher / weiter"],
+  ["R / F", "heben / senken ohne Maus"],
   ["Umschalt", "geworfen: größerer Umkreis am Einschlagpunkt"],
   ["B", "Pinselgröße: normal → verstärkt → extrem"],
   ["Esc", "Kraftmenü schließen"],

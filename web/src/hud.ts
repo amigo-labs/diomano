@@ -217,14 +217,14 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   // The timed sequence, in the order they are worth learning. Each retires the
   // moment the player does the thing; see `sync` for the stagger.
   const levelHint: Hint = {
-    text: "Ebne Land neben deinem Dorf — auf flachem Boden baut dein Volk.",
+    text: "Ebne Land neben deinem Dorf: linke Maustaste hebt, rechte senkt.",
     done: false,
   };
   const magnetHint: Hint = {
-    text: "Linksklick setzt den Magneten — dein Volk folgt ihm.",
+    text: "Leertaste öffnet das Kraftmenü: der Magnet ruft dein Volk.",
     done: false,
   };
-  const menuHint: Hint = { text: "Rechtsklick oder Leertaste öffnet das Kraftmenü.", done: false };
+  const menuHint: Hint = { text: "Im Kraftmenü liegen auch Beben, Vulkan und Flut.", done: false };
   const helpHint: Hint = { text: "F1 zeigt die ganze Steuerung.", done: false };
   const sequence: readonly Hint[] = [levelHint, magnetHint, menuHint, helpHint];
   /**
