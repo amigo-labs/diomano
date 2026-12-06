@@ -613,7 +613,10 @@ const FRAGMENT_SHADER = /* glsl */ `
     float fill = max(dot(n, viewDir), 0.0) * 0.13;
     float sky = clamp(dot(n, up) * 0.5 + 0.5, 0.0, 1.0) * 0.17;
 
-    vec3 lit = albedo * (lambert * vec3(1.16, 1.08, 0.86) + fill + sky * vec3(0.34, 0.46, 0.32));
+    // The sun's colour follows its height over this ground, so the terminator
+    // is a band of low amber light rather than noon cut off at a line.
+    vec3 sun = dioSunColour(dot(up, uSunDirection));
+    vec3 lit = albedo * (lambert * sun + fill + sky * vec3(0.34, 0.46, 0.32));
 
     // Specular only where the material earns it — snow crust and the wet band
     // at the waterline. Land is otherwise matte; a uniform highlight on soil
@@ -626,7 +629,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     if (glossMask > 0.001) {
       vec3 h = normalize(uSunDirection + viewDir);
       float spec = pow(max(dot(n, h), 0.0), 56.0) * lambert;
-      lit += spec * glossMask * vec3(1.10, 1.06, 0.98);
+      lit += spec * glossMask * sun;
     }
 
     // Lava, and it is emissive rather than lit: it *is* the light source, so it

@@ -212,6 +212,19 @@ export const SKY_GLSL = /* glsl */ `
     return 2.0 / (c + sqrt(c * c + 2.0 * DIO_SCALE_HEIGHT));
   }
 
+  /**
+   * The colour of direct sunlight where the sun stands mu above the local
+   * horizon (the cosine of its zenith angle). Low sun has crossed a long
+   * column of air and lost its blue on the way, so the band along the
+   * terminator is lit amber rather than by the noon white that used to reach
+   * all the way to the dark. One ramp for the ground, the sea, the clouds and
+   * the things standing on the ground, so they redden together.
+   */
+  vec3 dioSunColour(float mu) {
+    float high = smoothstep(-0.02, 0.42, mu);
+    return mix(vec3(1.30, 0.66, 0.34), vec3(1.16, 1.08, 0.86), high);
+  }
+
   /// The air a ray crosses, in vertical columns, as the shaders actually use it.
   float dioColumn(float c) {
     return pow(dioAirmass(c), DIO_GRAZE);
@@ -451,8 +464,17 @@ export function createAtmosphere(view: View, tier: QualityTier): Atmosphere {
         if (visible <= 0.001) discard;
         // Lit from the same direction as everything else, and dimmer on the
         // night side so clouds do not glow over a dark hemisphere.
-        float lambert = max(dot(vDir, uSunDirection), 0.0);
-        vec3 colour = mix(vec3(0.50, 0.54, 0.60), vec3(0.88, 0.90, 0.92), lambert);
+        float mu = dot(vDir, uSunDirection);
+        float lambert = max(mu, 0.0);
+        // A second sample a short way towards the sun: where the bank is
+        // thicker on that side, this part of it stands in the bank's own
+        // shade. That is the whole difference between a cloud with a lit
+        // flank and a grey underside and a flat white decal.
+        vec3 sunward = normalize(vDir + uSunDirection * 0.035);
+        float shade = clamp((dioClouds(sunward, uTime) - cover / max(uCloudFade, 0.001)) * 2.2 + 0.25, 0.0, 1.0);
+        vec3 lit = vec3(0.88, 0.90, 0.92) * dioSunColour(mu) / vec3(1.16, 1.08, 0.86);
+        vec3 colour = mix(vec3(0.50, 0.54, 0.60), lit, lambert);
+        colour *= 1.0 - shade * 0.38 * smoothstep(0.0, 0.25, lambert);
         // Through the same air as the ground beneath them. A cloud bank towards
         // the limb that stayed crisp while the terrain around it drowned in haze
         // would read as a decal on the lens rather than as weather in the world.

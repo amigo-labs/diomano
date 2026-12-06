@@ -32,7 +32,7 @@
 import * as THREE from "three";
 import type { Sim } from "../main";
 import type { QualityTier } from "../main";
-import { SKY_GLSL } from "./atmosphere";
+import { CLOUD_NOISE_GLSL, SKY_GLSL } from "./atmosphere";
 import { readGlb } from "./geometry";
 import { SPECIES, buildingModels, floraModels, propModels } from "./models";
 import {
@@ -944,6 +944,8 @@ function hazedLambert(
     shader.uniforms.uSunDirection = view.sunDirection;
     shader.uniforms.uCameraPosition = view.cameraPosition;
     shader.uniforms.uWarning = view.warning;
+    shader.uniforms.uCloudTime = view.cloudTime;
+    shader.uniforms.uCloudFade = view.cloudFade;
     let vertex = shader.vertexShader;
     vertex = inject(
       vertex,
@@ -1006,13 +1008,29 @@ function hazedLambert(
        uniform vec3 uSunDirection;
        uniform vec3 uCameraPosition;
        uniform float uWarning;
+       uniform float uCloudTime;
+       uniform float uCloudFade;
        ${fragmentHead}
+       ${CLOUD_NOISE_GLSL}
        ${SKY_GLSL}`,
     );
     fragment = inject(
       fragment,
       "#include <opaque_fragment>",
-      `${extra}
+      `{
+         // What stands on the ground is lit as the ground is: under the same
+         // cloud shadow, by the same low amber sun, and not at all once the
+         // planet itself is between it and the sun. three's directional light
+         // knows the sun's direction and nothing about the sphere, so a tree
+         // past the terminator used to keep a lit flank.
+         vec3 dioUp = normalize(vDioWorld);
+         float dioMu = dot(dioUp, uSunDirection);
+         float dioDay = smoothstep(-0.10, 0.06, dioMu);
+         float dioShade = 1.0 - dioClouds(dioUp, uCloudTime) * 0.28 * uCloudFade;
+         vec3 dioTint = dioSunColour(dioMu) / vec3(1.16, 1.08, 0.86);
+         outgoingLight *= mix(vec3(0.42), dioTint * dioShade, dioDay);
+       }
+       ${extra}
        {
          vec4 dioAir = dioAerial(vDioWorld, uCameraPosition, uSunDirection, uWarning);
          outgoingLight = mix(outgoingLight, dioAir.rgb, dioAir.a * dioNearHaze(vDioWorld, uCameraPosition));
