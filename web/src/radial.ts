@@ -1,16 +1,16 @@
 /**
  * The radial power menu. HANDOFF §8.
  *
- * A right-*click* on the planet (a press that neither strays nor lingers —
- * right-*drag* stays the camera orbit) or the space bar opens a ring of the
- * castable powers around the cursor. Space is there because every other verb is
- * a key now (`hand.ts`): a player sculpting with `R` and turning with `A`/`D`
- * should be able to reach the powers without changing hands. Clicking a power casts it at the cell that was under the
+ * The space bar, or a middle-*click* on the planet (a press that neither
+ * strays nor lingers — middle-*drag* is the camera orbit), opens a ring of the
+ * castable powers around the cursor. The magnet is the first of them: the left
+ * and right buttons build and dig (`hand.ts`), so no button is left to tell a
+ * click from a hold on. Clicking a power casts it at the cell that was under the
  * cursor when the menu opened: the menu covers that ground, so the target is
  * snapshotted at open time rather than re-picked under the slices. Flood,
  * champion and armageddon ignore the target in the sim anyway.
  *
- * The menu is transient — it exists only between its right-click and its
+ * The menu is transient — it exists only between its opening and its
  * close — which is the shape §8's "no HUD" leaves room for after the gesture
  * alphabet it originally described was retired in favour of this.
  *
@@ -29,7 +29,7 @@ import { CODE, type Keys } from "./keys";
 import type { Sim } from "./main";
 import { MOD, POWER, VERB } from "./verbs";
 
-/** The same click test the left button uses (hand.ts): slop and patience. */
+/** What makes a middle press a click rather than an orbit: slop and patience. */
 const CLICK_SLOP_SQ = 5 * 5;
 const CLICK_MAX_MS = 400;
 
@@ -97,7 +97,7 @@ const ENTRIES: Entry[] = [
 ];
 
 export interface Radial {
-  /** Start listening for the opening right-click. Called once the match runs. */
+  /** Start listening for the opening middle click and Space. Called once the match runs. */
   attach(): void;
   /** Per-frame refresh while open: affordability, charges, modifier line. */
   sync(): void;
@@ -145,7 +145,7 @@ export function createRadial(
   let pointerX = innerWidth / 2;
   let pointerY = innerHeight / 2;
 
-  // Right-button click detection, alongside the camera's right-drag orbit.
+  // Middle-button click detection, alongside the camera's middle-drag orbit.
   let downX = 0;
   let downY = 0;
   let downT = 0;
@@ -325,14 +325,14 @@ export function createRadial(
   return {
     attach(): void {
       canvas.addEventListener("pointerdown", (ev) => {
-        if (ev.button !== 2) return;
+        if (ev.button !== 1) return;
         tracking = true;
         downX = ev.clientX;
         downY = ev.clientY;
         downT = performance.now();
       });
       canvas.addEventListener("pointerup", (ev) => {
-        if (ev.button !== 2 || !tracking) return;
+        if (ev.button !== 1 || !tracking) return;
         tracking = false;
         const dx = ev.clientX - downX;
         const dy = ev.clientY - downY;

@@ -11,11 +11,12 @@
  * and that test is what once made nearly every stroke end by teleporting the
  * population.
  *
- * So the mouse only *points* now and the keys *act*: the hand stays where it is
- * pointed, `R` raises under it and `F` lowers. A held key repeats on the
- * simulation's own clock rather than on pixels of travel, which makes "one
- * terrace" a keystroke and "a hill" a hold — and the magnet gets the left button
- * to itself.
+ * So the mouse only *points* and a held input *acts*: the hand stays where it
+ * is pointed, the left button or `R` raises under it and the right button or
+ * `F` lowers. A hold repeats on the simulation's own clock rather than on
+ * pixels of travel, which makes "one terrace" a tap and "a hill" a hold. The
+ * buttons are wired in `hand.ts`; the keys stay for a hand that is on `W A S D`
+ * anyway, and for a trackpad.
  *
  * # Why Alt and Ctrl are no longer modifiers
  *

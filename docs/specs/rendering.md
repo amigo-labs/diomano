@@ -316,11 +316,11 @@ Two further consequences of tilting:
 
 ### Controls
 
-- **Right or middle drag orbits; a right *click* opens the power menu.** The
+- **Middle drag orbits; a middle *click* or `Space` opens the power menu**
+  (left and right build and dig since 2026-12-06, `verbs.md`). The
   qualifier this bullet used to carry ("until a spiral arms gesture mode") is
   gone with the recogniser it referred to: there is no gesture mode to arm, and
-  the drag/click split is the same 5 px, 400 ms test the left button uses for the
-  magnet.
+  the drag/click split is a 5 px, 400 ms test on the middle button alone.
 - **The orbit is unbounded in both axes.** There used to be a 0.49pi pitch clamp,
   which meant that dragging north eventually just *stopped* — a globe you could
   not walk over the top of. What it was really guarding was the `lookAt` basis

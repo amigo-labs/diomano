@@ -9,7 +9,7 @@ Split from `docs/HANDOFF.md` §5 and §8 (Phase 0). Implemented by
 
 | Verb | Cost | Notes |
 |---|---|---|
-| Raise / lower land | free | Where ~90% of playtime goes. `R` / `F` under the hand, no menu entry. |
+| Raise / lower land | free | Where ~90% of playtime goes. Left / right button (or `R` / `F`) under the hand, no menu entry. |
 | Papal magnet | cheap | Place a flag; population walks toward it. The *only* command in the game. First walker to reach it becomes leader; if the leader dies the magnet drops there. |
 | Armageddon | very expensive | Immediately triggers the final tide wave at maximum strength. Stalemate breaker. Deliberately awkward to invoke. |
 
@@ -132,16 +132,16 @@ communicated diegetically:
 
 | Input | Verb |
 |---|---|
-| `R` / `F` (hold) | raise / lower land under the hand |
-| left click | place papal magnet |
-| right drag | orbit the planet |
-| right click (no drag), or `Space` | open the radial power menu |
+| left button (hold), or `R` | raise land under the hand |
+| right button (hold), or `F` | lower it; over water / lava the empty hand takes that instead of earth |
+| `Space`, or middle click (no drag) | open the radial power menu |
 | menu slice | magnet · earthquake · swamp · volcano · flood · champion · armageddon |
 | shift | thrown |
 | `B` | cycle the brush: normal → increased → extreme |
-| `F` over water / lava | the empty hand takes what is under it: water or lava instead of earth |
-| `W A S D` / arrows, `Q` / `E` | orbit, zoom |
-| middle drag, wheel | orbit, zoom |
+| `W A S D` / arrows, middle drag | orbit |
+| wheel, `Q` / `E` | zoom |
+| `Esc` | close the menu |
+| `+` `=` `-` `M`, `F1` / `?` | volume, the control list |
 
 Raise/lower deliberately has no menu entry — it is the constant verb and must
 stay frictionless. Armageddon deliberately has the most friction; it is
@@ -155,10 +155,20 @@ across two cells: you asked for a hill and got a ridge. It also needed a
 comparing a *residue* of the step accumulator — is what once made nearly every
 stroke end by teleporting the population.
 
-With `R` / `F` the hand works the cell it is pointed at, paced by the tick
-(`HOLD_TICKS = 2`, so 15 steps a second): a tap is exactly one terrace, a hold
-is a hill, and moving the mouse while holding is the deliberate way to draw a
-ridge. The left button is then the magnet with nothing to disambiguate.
+With a held button or key the hand works the cell it is pointed at, paced by
+the tick (`HOLD_TICKS = 2`, so 15 steps a second): a tap is exactly one terrace,
+a hold is a hill, and moving the mouse while holding is the deliberate way to
+draw a ridge.
+
+**Why the mouse buttons, and the magnet in the menu** (user request of
+2026-12-06: simpler controls). The keys fixed the drag's defect but put the
+constant verb on the keyboard and three different jobs on the mouse: left
+click the magnet, right click the menu, right drag the camera. Now the two
+buttons are the two directions of the one verb, held exactly as `R` / `F` are —
+travel still decides nothing. The magnet is a menu slice like every other
+power, so no button has to tell a click from a hold, and the orbit moved to
+the middle button and the keys it already had. `R` / `F` stay for a trackpad
+and for a hand that is on `W A S D` anyway.
 
 Alt and ctrl are no longer modifiers. With verbs on letter keys, `Ctrl+R` would
 be an extreme raise and a page reload; `Ctrl+F` an extreme lower and the find

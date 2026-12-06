@@ -176,10 +176,10 @@ async function main() {
     // case the legibility report was about, and the one no unit test can see.
     // Asserted open first: a screenshot of a menu that never appeared is a
     // screenshot of nothing, and it would pass review as easily as a good one.
-    await page.mouse.click(640, 400, { button: "right" });
+    await page.mouse.click(640, 400, { button: "middle" });
     await page.waitForTimeout(400);
     if (!(await page.evaluate(() => window.diomano.radial.open))) {
-      fail("right-click did not open the power menu");
+      fail("middle click did not open the power menu");
     }
     await shoot("4c-menu");
 
