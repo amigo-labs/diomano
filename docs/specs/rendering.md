@@ -637,6 +637,22 @@ tiers, chosen once at start-up like the effects (§7.3):
   which writes both files). Rounded fingers with knuckles and nails on the hand
   at either tier — it is two meshes.
 
+**The kit replaces the tier-2 buildings once it has loaded.** `kit.glb`
+(`docs/ASSETS.md`) is fetched behind the title card like the figure, and its
+hut (296 Δ), house (356 Δ), keep (396 Δ), wall segment (112 Δ), citadel
+(1,728 Δ) and magnet (200 Δ) take the place of the procedural ones — which are
+what is drawn until then and what stays if the file never arrives. They are
+modelled in Forma (`models/*.forma`) rather than from three's primitives, so
+they have what booleans give: crenels cut out of a parapet, a door under a
+round arch, a batter under a keep. Their vertex colours carry baked ambient
+occlusion, the only shadowing these objects have. The kit also brings three
+boulders (44–62 Δ, `models/*.hull`), scattered by the flora pass: on 7% of
+sampled bare-rock cells, and on 30% of cells that stand `SCREE_RELIEF` above
+their lowest neighbour (measured above the waterline), whatever their
+material — scree under a cliff, a broken edge on a raised plateau. Up to
+`MAX_ROCKS` = 1,500 instances in three draw calls, ~85k triangles at the cap.
+Tier 1 loads none of it.
+
 Each model carries its triangle budget in its comment. A fully grown planet at
 every cap is around **0.6 M triangles at tier 2**, which integrated graphics
 rasterises comfortably and which tier 1 never pays.

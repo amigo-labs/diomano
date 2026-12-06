@@ -69,6 +69,13 @@ wasm:
     ./web/node_modules/.bin/wasm-opt -Oz {{wasm_features}} {{wasm_raw}} -o {{wasm_out}}
     @echo "wasm: $(stat -c%s {{wasm_out}}) bytes raw, $(gzip -c {{wasm_out}} | wc -c) bytes gzipped"
 
+# Rebuild `web/public/models/kit.glb` from `models/*.forma` and `models/*.hull`.
+#
+# Not part of any gate: the kit is committed, and this needs the network (it
+# fetches Forma and Hullyeah by `npx`, at the versions the script pins).
+models:
+    node scripts/build-models.mjs
+
 build-web: wasm
     cd web && bun install --frozen-lockfile && bun run build
 

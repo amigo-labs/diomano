@@ -1,0 +1,30 @@
+# The magnet: an obelisk on three steps with a gilded pyramidion and a finial,
+# and a banner on a crossbar on each of two faces, so one always shows as it
+# turns. The shaft takes a third of the side's colour, the banners, the
+# pyramidion and the finial all of it.
+
+step1 = box(0.54, 0.54, 0.05, z0=0) | bevel(vertical, 0.04)
+  | mat("stone_dark", color=(0.58, 0.56, 0.50))
+step2 = box(0.42, 0.42, 0.05, z0=0.05) | bevel(vertical, 0.03)
+  | mat("stone", color=(0.73, 0.70, 0.64))
+step3 = box(0.30, 0.30, 0.06, z0=0.10)
+  | mat("stone", color=(0.73, 0.70, 0.64))
+
+# A square frustum (`batter`, since Forma keeps `frustum` for itself): half-widths `a` at the bottom and `b` at the top. A loft of
+# two squares resamples them into 92 triangles; a four-sided cone is 12.
+def batter(a, b, z, h) = cone(a * 1.41421356, b * 1.41421356, h, segs=4, z0=z, rot=(0, 0, 45))
+shaft = batter(0.105, 0.062, 0.16, 0.74)
+  | mat("team35", color=(0.94, 0.93, 0.89))
+collar = box(0.16, 0.16, 0.025, z0=0.885)
+  | mat("stone_dark", color=(0.58, 0.56, 0.50))
+pyramidion = batter(0.066, 0.008, 0.91, 0.11)
+  | mat("team", color=(1, 1, 1))
+finial = sphere(0.045, at=(0, 0, 1.05)) | decimate(faces=40)
+  | mat("team", color=(1, 1, 1))
+
+crossbars = box(0.30, 0.03, 0.03, at=[(0, -0.10, 0.80), (0, 0.10, 0.80)])
+  | mat("timber", color=(0.43, 0.30, 0.19))
+_cloth = extrude2d([(-0.11, 0), (0.11, 0), (0.11, -0.34), (0, -0.27), (-0.11, -0.34)], -0.008, 0.008)
+  | rot(90, 0, 0)
+banners = _cloth | move(0, -0.12, 0.79) | add(_cloth | move(0, 0.12, 0.79))
+  | mat("team", color=(1, 1, 1))

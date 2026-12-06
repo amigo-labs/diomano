@@ -1,0 +1,12 @@
+# A boulder: Hullyeah's rock fixture, squashed to sit rather than stand,
+# decimated to under its triangle budget (the cut below adds a cap), and cut flat where it meets the ground so it
+# is seated on the terrain rather than balanced on a point.
+rock = scan_fixture("rock", subdiv=3)
+  | scale(x=0.50, y=0.42, z=0.36)
+  | decimate(tris=52)
+  | fix_normals()
+  | flatten_base(tol=0.02, depth=0.12)
+  | align_z0()
+assert watertight
+assert grounded
+assert tris <= 64

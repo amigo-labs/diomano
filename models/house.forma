@@ -1,0 +1,52 @@
+# A timber-framed house: a stone plinth, plaster between posts and rails, a
+# gable roof that overhangs the eaves, a chimney through it, shuttered windows,
+# and the side's colour twice — a ridge board along the top for the view from
+# above, a banner beside the door for the view from the side.
+# Z is up, -Y is the front, the ridge runs along X.
+
+def timber(m) = m | mat("timber", color=(0.43, 0.30, 0.19))
+def dark(m) = m | mat("door", color=(0.35, 0.24, 0.15))
+
+plinth = box(0.94, 0.70, 0.08, z0=0)
+  | mat("stone", color=(0.58, 0.56, 0.50))
+walls = box(0.88, 0.64, 0.46, z0=0.06)
+  | mat("plaster", color=(0.91, 0.86, 0.76))
+
+# Corner posts, a rail at mid height and a plate under the eaves.
+posts = timber(box(0.06, 0.06, 0.46, z0=0.06,
+  at=[(-0.425, -0.305, 0), (0.425, -0.305, 0), (-0.425, 0.305, 0), (0.425, 0.305, 0)]))
+rails = timber(box(0.90, 0.025, 0.04, at=[(0, -0.325, 0.30), (0, 0.325, 0.30)]))
+plates = timber(box(0.90, 0.03, 0.05, at=[(0, -0.325, 0.50), (0, 0.325, 0.50)]))
+braces = timber(box(0.025, 0.66, 0.04, at=[(-0.445, 0, 0.30), (0.445, 0, 0.30)]))
+
+# The gables: the wall carried up into the roof, with a king post on each.
+_gable = extrude2d([(-0.33, 0), (0.33, 0), (0, 0.36)], -0.44, 0.44)
+gables = _gable | rot(90, 0, 90) | move(0, 0, 0.52)
+  | mat("plaster", color=(0.91, 0.86, 0.76))
+kingposts = timber(box(0.025, 0.04, 0.30, at=[(-0.45, 0, 0.66), (0.45, 0, 0.66)]))
+
+# The roof: a chevron slab, extruded along the ridge and longer than the walls.
+_chevron = extrude2d(
+  [(-0.47, -0.07), (0, 0.44), (0.47, -0.07), (0.47, -0.01), (0, 0.50), (-0.47, -0.01)],
+  -0.52, 0.52)
+roof = _chevron | rot(90, 0, 90) | move(0, 0, 0.52)
+  | mat("tile", color=(0.72, 0.36, 0.23))
+ridge = box(1.08, 0.07, 0.05, at=(0, 0, 1.015))
+  | mat("team", color=(1, 1, 1))
+
+chimney = box(0.13, 0.13, 0.42, at=(0.24, 0.14, 0.86))
+  | mat("stone", color=(0.58, 0.56, 0.50))
+pot = box(0.17, 0.17, 0.04, at=(0.24, 0.14, 1.08))
+  | mat("stone_dark", color=(0.45, 0.43, 0.39))
+
+door = dark(box(0.17, 0.03, 0.30, at=(-0.14, -0.325, 0.23)))
+lintel = timber(box(0.23, 0.04, 0.04, at=(-0.14, -0.33, 0.40)))
+windows = dark(box(0.15, 0.03, 0.13, at=[(0.22, -0.32, 0.36), (-0.2, 0.32, 0.36), (0.2, 0.32, 0.36)]))
+sills = timber(box(0.19, 0.045, 0.025, at=[(0.22, -0.325, 0.285), (-0.2, 0.325, 0.285), (0.2, 0.325, 0.285)]))
+
+# The banner hangs from a bracket by the door.
+bracket = timber(box(0.025, 0.16, 0.025, at=(0.40, -0.40, 0.47)))
+banner = extrude2d([(0, 0), (0.13, 0), (0.13, -0.24), (0.065, -0.18), (0, -0.24)], -0.008, 0.008)
+  | rot(90, 0, 90)
+  | move(0.40, -0.47, 0.46)
+  | mat("team", color=(1, 1, 1))

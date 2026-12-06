@@ -1,0 +1,47 @@
+# A square keep: a battered base, a shaft with arrow slits and a string
+# course, a parapet that oversails it with crenels cut on every side, a door
+# under a round arch, and the side's colour twice — a pyramid roof inside the
+# parapet for the view from above, a flag for the view from the side.
+# Z is up, -Y is the front.
+
+# A square frustum (`batter`, since Forma keeps `frustum` for itself): half-widths `a` at the bottom and `b` at the top. A loft of
+# two squares resamples them into 92 triangles; a four-sided cone is 12.
+def batter(a, b, z, h) = cone(a * 1.41421356, b * 1.41421356, h, segs=4, z0=z, rot=(0, 0, 45))
+def stone(m) = m | mat("stone", color=(0.73, 0.70, 0.64))
+def shadow(m) = m | mat("door", color=(0.35, 0.24, 0.15))
+
+base = batter(0.36, 0.3, 0, 0.22)
+  | mat("stone_dark", color=(0.58, 0.56, 0.50))
+shaft = stone(batter(0.3, 0.27, 0.2, 0.80))
+course = box(0.60, 0.60, 0.035, z0=0.62)
+  | mat("stone_dark", color=(0.58, 0.56, 0.50))
+
+# The parapet: a ring wider than the shaft, on a corbel table, crenellated.
+corbel = batter(0.27, 0.33, 0.93, 0.07)
+  | mat("stone_dark", color=(0.58, 0.56, 0.50))
+_ring = box(0.66, 0.66, 0.17, z0=1.00) | cut(box(0.54, 0.54, 0.4, z0=1.03))
+_slot = box(0.11, 0.9, 0.3, z0=1.10)
+parapet = stone(_ring
+  | cut(_slot, at=[(-0.165, 0, 0), (0.165, 0, 0)])
+  | cut(_slot | rot(0, 0, 90), at=[(0, -0.165, 0), (0, 0.165, 0)]))
+
+roof = batter(0.25, 0.012, 1.04, 0.26)
+  | mat("team", color=(1, 1, 1))
+
+# Door: a dark leaf under an arch of voussoirs, both proud of the batter.
+arch = cyl(0.115, 0.06, segs=12, axis=y, at=(0, -0.335, 0.30))
+  | add(box(0.23, 0.06, 0.30, at=(0, -0.335, 0.15)))
+  | mat("stone_dark", color=(0.58, 0.56, 0.50))
+door = shadow(cyl(0.08, 0.07, segs=12, axis=y, at=(0, -0.345, 0.29))
+  | add(box(0.16, 0.07, 0.29, at=(0, -0.345, 0.145))))
+
+# Arrow slits on the other three faces, and one above the door.
+slits = shadow(box(0.035, 0.03, 0.17, at=[(0, -0.287, 0.80), (0, 0.292, 0.46), (0, 0.287, 0.80)])
+  | add(box(0.03, 0.035, 0.17, at=[(-0.292, 0, 0.46), (0.292, 0, 0.46), (-0.287, 0, 0.80), (0.287, 0, 0.80)])))
+
+pole = cyl(0.016, 0.42, segs=5, z0=1.28)
+  | mat("timber", color=(0.43, 0.30, 0.19))
+flag = extrude2d([(0, 0), (0.30, 0), (0.22, 0.08), (0.30, 0.16), (0, 0.16)], -0.008, 0.008)
+  | rot(90, 0, 0)
+  | move(0.012, 0, 1.53)
+  | mat("team", color=(1, 1, 1))

@@ -1,0 +1,76 @@
+# The citadel, for a settlement at the highest tier: a keep in a square of
+# curtain walls with a round tower on every corner and a gatehouse in the
+# front wall. A compound, not a building — about half again a keep's width.
+# The side's colour is on every tower's roof, the keep's roof and three flags.
+# Z is up, -Y is the front.
+
+# A square frustum (`batter`, since Forma keeps `frustum` for itself): half-widths `a` at the bottom and `b` at the top. A loft of
+# two squares resamples them into 92 triangles; a four-sided cone is 12.
+def batter(a, b, z, h) = cone(a * 1.41421356, b * 1.41421356, h, segs=4, z0=z, rot=(0, 0, 45))
+def stone(m) = m | mat("stone", color=(0.73, 0.70, 0.64))
+def dark(m) = m | mat("stone_dark", color=(0.58, 0.56, 0.50))
+def team(m) = m | mat("team", color=(1, 1, 1))
+def timber(m) = m | mat("timber", color=(0.43, 0.30, 0.19))
+def shadow(m) = m | mat("door", color=(0.35, 0.24, 0.15))
+
+R = 0.62
+corners = [(-R, -R, 0), (R, -R, 0), (-R, R, 0), (R, R, 0)]
+
+yard = dark(box(1.36, 1.36, 0.05, z0=0))
+
+# --- the corner towers ------------------------------------------------------
+towers = stone(cone(0.20, 0.165, 0.74, segs=10, z0=0, at=corners))
+_crown = cyl(0.205, 0.13, segs=10, z0=0.72)
+  | cut(cyl(0.15, 0.4, segs=10, z0=0.76))
+  | cut(box(0.07, 0.6, 0.2, z0=0.79))
+  | cut(box(0.6, 0.07, 0.2, z0=0.79))
+crowns = stone(_crown | move(-R, -R, 0)
+  | add(_crown | move(R, -R, 0))
+  | add(_crown | move(-R, R, 0))
+  | add(_crown | move(R, R, 0)))
+spires = team(cone(0.185, 0.01, 0.34, segs=10, z0=0.78, at=corners))
+
+# --- the curtain walls ------------------------------------------------------
+_run = box(2 * R - 0.3, 0.12, 0.46, z0=0)
+_merlons = box(2 * R - 0.3, 0.04, 0.09, z0=0.46)
+  | cut(box(0.09, 0.2, 0.2, z0=0.49, at=[(-0.33, 0, 0), (-0.11, 0, 0), (0.11, 0, 0), (0.33, 0, 0)]))
+curtain = stone(_run | move(0, R, 0)
+  | add(_run | rot(0, 0, 90) | move(-R, 0, 0))
+  | add(_run | rot(0, 0, 90) | move(R, 0, 0))
+  | add(_run | move(0, -R, 0)))
+battlements = stone(_merlons | move(0, R + 0.04, 0)
+  | add(_merlons | move(0, -R - 0.04, 0))
+  | add(_merlons | rot(0, 0, 90) | move(-R - 0.04, 0, 0))
+  | add(_merlons | rot(0, 0, 90) | move(R + 0.04, 0, 0)))
+
+# --- the gatehouse ----------------------------------------------------------
+gatehouse = dark(box(0.40, 0.22, 0.62, z0=0, at=(0, -R, 0)))
+gate_top = stone(box(0.44, 0.26, 0.09, z0=0.62, at=(0, -R, 0))
+  | cut(box(0.10, 0.5, 0.2, z0=0.66, at=[(-0.11, -R, 0), (0.11, -R, 0)])))
+gate = shadow(cyl(0.11, 0.05, segs=12, axis=y, at=(0, -R - 0.10, 0.27))
+  | add(box(0.22, 0.05, 0.27, at=(0, -R - 0.10, 0.135))))
+portcullis = timber(box(0.018, 0.02, 0.36, at=[(-0.06, -R - 0.125, 0.18), (0, -R - 0.125, 0.19), (0.06, -R - 0.125, 0.18)]))
+
+# --- the keep ---------------------------------------------------------------
+keep_base = dark(batter(0.33, 0.28, 0, 0.20))
+keep = stone(batter(0.28, 0.25, 0.18, 0.90))
+keep_course = dark(box(0.56, 0.56, 0.035, z0=0.66))
+keep_corbel = dark(batter(0.25, 0.31, 1.02, 0.06))
+_ring = box(0.62, 0.62, 0.16, z0=1.08) | cut(box(0.50, 0.50, 0.4, z0=1.11))
+_slot = box(0.10, 0.9, 0.3, z0=1.17)
+keep_parapet = stone(_ring
+  | cut(_slot, at=[(-0.155, 0, 0), (0.155, 0, 0)])
+  | cut(_slot | rot(0, 0, 90), at=[(0, -0.155, 0), (0, 0.155, 0)]))
+keep_roof = team(batter(0.23, 0.012, 1.12, 0.30))
+keep_slits = shadow(box(0.035, 0.03, 0.17, at=[(0, -0.268, 0.50), (0, -0.262, 0.88), (0, 0.268, 0.50), (0, 0.262, 0.88)])
+  | add(box(0.03, 0.035, 0.17, at=[(-0.268, 0, 0.50), (0.268, 0, 0.50), (-0.262, 0, 0.88), (0.262, 0, 0.88)])))
+
+# --- flags: the keep's, and one on each front tower -------------------------
+poles = timber(cyl(0.016, 0.44, segs=5, z0=1.40)
+  | add(cyl(0.013, 0.26, segs=5, z0=1.10, at=[(-R, -R, 0), (R, -R, 0)])))
+_flag = extrude2d([(0, 0), (0.30, 0), (0.22, 0.08), (0.30, 0.16), (0, 0.16)], -0.008, 0.008)
+  | rot(90, 0, 0)
+_pennant = extrude2d([(0, 0), (0.2, 0.05), (0, 0.10)], -0.008, 0.008) | rot(90, 0, 0)
+flags = team(_flag | move(0.012, 0, 1.66)
+  | add(_pennant | move(-R + 0.01, -R, 1.25))
+  | add(_pennant | move(R + 0.01, -R, 1.25)))

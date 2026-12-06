@@ -27,7 +27,13 @@ import { POWER } from "../../src/verbs";
 
 const params = new URLSearchParams(location.search);
 const only = params.get("tier");
-const tiers: ModelTier[] = only === "1" ? [1] : only === "2" ? [2] : [1, 2];
+const tiers: ModelTier[] = only === "1" ? [1] : only === "2" || only === "kit" ? [2] : [1, 2];
+/**
+ * `?tier=kit` is tier 2 as the game draws it once `kit.glb` has loaded: the
+ * Forma buildings and magnet in place of the procedural ones, and the three
+ * Hullyeah boulders after the flora. `?tier=2` stays the procedural fallback.
+ */
+const useKit = only === "kit";
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -119,6 +125,19 @@ async function build(): Promise<void> {
     const flora = floraModels(tier);
     const houses = buildingModels(tier);
     const props = propModels(tier);
+    let stones: THREE.BufferGeometry[] = [];
+    if (useKit) {
+      const kitResponse = await fetch("/models/kit.glb");
+      if (!kitResponse.ok) throw new Error(`kit.glb: ${kitResponse.status}`);
+      const kit = await kitResponse.arrayBuffer();
+      houses.hut = readGlb(kit, "hut");
+      houses.house = readGlb(kit, "house");
+      houses.tower = readGlb(kit, "keep");
+      houses.wall = readGlb(kit, "wall");
+      houses.citadel = readGlb(kit, "citadel");
+      props.magnet = readGlb(kit, "magnet");
+      stones = ["rock-a", "rock-b", "rock-c"].map((name) => readGlb(kit, name));
+    }
 
     for (const player of [0, 1] as const) {
       cursor = 0;
@@ -130,6 +149,10 @@ async function build(): Promise<void> {
           }
           if ((flora.geometries[kind]?.length ?? 0) < 2) cursor += 1;
         }
+      } else if (useKit) {
+        // The boulders, where the trees are above.
+        for (const g of stones) place(g, teamLambert(g, 0xffffff), 0xffffff, 0.8);
+        cursor = 8;
       } else {
         // Every power's crystal, in power order, where the trees are above.
         for (const power of Object.values(POWER)) {
