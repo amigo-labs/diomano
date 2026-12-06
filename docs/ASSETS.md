@@ -81,6 +81,40 @@ No skinning, deliberately: a thousand `SkinnedMesh`es is not a budget this
 project has. The walk cycle is a vertex-shader rotation about those joint
 heights, so the whole population stays one instanced draw call.
 
+## The model kit (`web/public/models/kit.glb`)
+
+**Authored here, not sourced** — CC0 by construction, like the figure. The
+sources are in `models/`: fourteen Forma-Pipe scripts — the buildings (`hut`,
+`house`, `keep`, `wall`, `citadel`), the `magnet`, and the flora, two variants
+a species (`conifer`, `broadleaf`, `palm`, `scrub`, each `-a` and `-b`) — and
+three Hullyeah-Pipe scripts (`rock-a`, `-b`, `-c`). `scripts/build-models.mjs`
+(`just models`) turns them into one GLB with a named mesh per model, ~370 KB,
+4,260 triangles in all. Run it after editing a source and commit the result.
+
+| Engine | Version | Licence | Used for |
+|---|---|---|---|
+| [Forma](https://wrong.systems/forma) (`forma-3d`) | 0.4.5 | GPL-3.0-or-later | buildings, the magnet and the flora: booleans, sweeps, extrusions, decimation, `--strict` watertightness |
+| [Hullyeah](https://wrong.systems/hullyeah) (`hullyeah-3d`) | 0.4.0 | MIT OR Apache-2.0 | boulders (`scan_fixture("rock")`, decimated, flat-based); the grounded check on every model |
+
+**Neither engine ships and neither is a dependency.** They are fetched by
+`npx` at the pinned versions when the build script runs, as WebAssembly, the
+way a compiler is used; what is committed is their output and our sources.
+That is also why Forma's GPL does not reach the client: nothing of Forma is
+linked into it or distributed with it. Bumping a version changes triangles, so
+it is a diff to look at in the gallery (`?tier=kit`), not a routine update.
+
+The other engines on wrong.systems were looked at and not used: Rootcause
+(terrain erosion, trees) and Jolteon are build-from-source with no public
+repository or package at the time of writing, BoneDry and Clipen are not on
+npm, and the planet's terrain is in any case the simulation's own integer
+heightfield (§10) — an offline terrain generator has nowhere to put its output
+without moving every fixture hash.
+
+What the build script adds, and why, is in its header: material colours baked
+to `COLOR_0`, the `team` / `teamNN` materials baked to `_TEAM`, crease-angle
+normals, and ambient occlusion baked into the vertex colours. Each model has a
+triangle budget there that fails the build when exceeded.
+
 Integration (`web/src/renderer/planet.ts`): triplanar projection — the
 quadsphere has no UV atlas, by §7.3's own design — with the textures applied
 as *structure over the authored palette*, never as replacement colours, so

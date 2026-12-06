@@ -637,6 +637,32 @@ tiers, chosen once at start-up like the effects (§7.3):
   which writes both files). Rounded fingers with knuckles and nails on the hand
   at either tier — it is two meshes.
 
+**The kit replaces the tier-2 buildings once it has loaded.** `kit.glb`
+(`docs/ASSETS.md`) is fetched behind the title card like the figure, and its
+hut (296 Δ), house (356 Δ), keep (396 Δ), wall segment (112 Δ), citadel
+(1,728 Δ) and magnet (200 Δ) take the place of the procedural ones — which are
+what is drawn until then and what stays if the file never arrives. They are
+modelled in Forma (`models/*.forma`) rather than from three's primitives, so
+they have what booleans give: crenels cut out of a parapet, a door under a
+round arch, a batter under a keep. Their vertex colours carry baked ambient
+occlusion, the only shadowing these objects have. The kit also brings three
+boulders (44–62 Δ, `models/*.hull`), scattered by the flora pass: on 7% of
+sampled bare-rock cells, and on 30% of cells that stand `SCREE_RELIEF` above
+their lowest neighbour (measured above the waterline), whatever their
+material — scree under a cliff, a broken edge on a raised plateau. Up to
+`MAX_ROCKS` = 1,500 instances in three draw calls, ~85k triangles at the cap.
+Tier 1 loads none of it.
+
+**The kit replaces the tier-2 flora too**, by the same swap: conifers in three
+or four skirts that lighten towards the tip (76 and 86 Δ), broadleaves with a
+flared trunk, two boughs and a crown of decimated masses (198 Δ), palms on a
+swept, tapering trunk with six two-jointed fronds (182 Δ), and scrub cut flat
+at the ground (42 Δ). Forma only makes closed solids, so every skirt and blade
+pays for a cap the open cones and planes of `models.ts` did not: at every
+instance cap the flora is about 0.8 M triangles where the procedural set was
+about 0.6 M. A grown planet is far below the caps, and the number is unmeasured
+on the §7.6 floor like the rest of tier 2.
+
 Each model carries its triangle budget in its comment. A fully grown planet at
 every cap is around **0.6 M triangles at tier 2**, which integrated graphics
 rasterises comfortably and which tier 1 never pays.

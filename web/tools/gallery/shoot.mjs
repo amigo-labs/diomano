@@ -1,7 +1,11 @@
 /**
  * Screenshot the model gallery in headless Chromium.
  *
- * Usage:  node tools/gallery/shoot.mjs [out.png] [tier]
+ * Usage:  node tools/gallery/shoot.mjs [out.png] [tier] [width]
+ *
+ * `tier` is 1, 2 or `kit` (tier 2 with `kit.glb` swapped in, as the game
+ * draws it); `width` is the page width in pixels, 1920 unless given — the
+ * models are a few dozen pixels each at that, so pass more to look closely.
  * Needs `tools/gallery/dist` (see index.html) and `public/models/*.glb`.
  */
 import { existsSync, statSync } from "node:fs";
@@ -13,6 +17,7 @@ import { fileURLToPath } from "node:url";
 const WEB_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const OUT = resolve(process.argv[2] ?? join(WEB_ROOT, "tools/gallery/gallery.png"));
 const TIER = process.argv[3] ? `?tier=${process.argv[3]}` : "";
+const WIDTH = Number(process.argv[4] ?? 1920);
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8" };
 
 if (!existsSync(join(WEB_ROOT, "tools/gallery/dist/index.html"))) {
@@ -63,7 +68,7 @@ const browser = await chromium.launch({
 // `process.exit` from inside an event handler skips cleanup entirely.
 let failure = null;
 try {
-  const page = await browser.newPage({ viewport: { width: 1920, height: 600 } });
+  const page = await browser.newPage({ viewport: { width: WIDTH, height: 600 } });
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
   await page.goto(`http://127.0.0.1:${port}/${TIER}`, { waitUntil: "load" });

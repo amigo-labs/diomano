@@ -33,6 +33,7 @@ crates/diomano-sim/    the entire simulation. no_std, integer-only, no dependenc
 crates/diomano-wasm/   thin extern "C" shell. exports and pointer getters only
 crates/diomano-cli/    native replay verifier and perf harness
 web/                   Three.js renderer, camera, hand, power menu, audio
+models/                Forma and Hullyeah sources for the buildings and boulders (`just models`)
 fixtures/              a recorded session and the hashes it must produce
 ```
 
@@ -95,7 +96,9 @@ never published, so every `[START]` has to be playtested rather than sourced.
 
 ## Licence
 
-MIT. Shaders, geometry and audio are procedural; the only third-party assets
+MIT. Shaders, geometry and audio are procedural; the buildings and boulders are
+authored in `models/` and built with Forma and Hullyeah (https://wrong.systems),
+which are build tools and do not ship; the only third-party assets
 are five CC0 surface textures from ambientCG (public domain, no attribution
 required) — provenance in `docs/ASSETS.md`, per HANDOFF §7.5's "CC0 only"
 clause.

@@ -1,0 +1,11 @@
+# A low slab, for scree: fewer triangles, because there are more of them.
+rock = scan_fixture("rock", subdiv=2, noise=0.04)
+  | rotate(x=80, y=30, z=40)
+  | scale(x=0.52, y=0.36, z=0.20)
+  | decimate(tris=30)
+  | fix_normals()
+  | flatten_base(tol=0.02, depth=0.06)
+  | align_z0()
+assert watertight
+assert grounded
+assert tris <= 48

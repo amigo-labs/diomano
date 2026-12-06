@@ -95,7 +95,7 @@ export function mergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeom
  *
  * # What it accepts
  *
- * A GLB with one mesh whose first primitive is an indexed or non-indexed
+ * A GLB with one mesh — or several, picked by name — whose first primitive is an indexed or non-indexed
  * triangle list of `POSITION` and `NORMAL` accessors, both `VEC3` of floats, in
  * the binary chunk — optionally with a float `COLOR_0` (`VEC3` or `VEC4`) and
  * a float `_TEAM` scalar. That is what `scripts/build-figure.mjs` writes and what a
@@ -108,7 +108,7 @@ export function mergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeom
  * that is quietly wrong — a figure with scrambled vertices is harder to
  * diagnose than a message naming the thing that was missing.
  */
-export function readGlb(buffer: ArrayBuffer): THREE.BufferGeometry {
+export function readGlb(buffer: ArrayBuffer, meshName?: string): THREE.BufferGeometry {
   const view = new DataView(buffer);
   if (view.getUint32(0, true) !== 0x46546c67) throw new Error("not a GLB: bad magic");
   if (view.getUint32(4, true) !== 2) throw new Error("GLB version is not 2");
@@ -135,7 +135,13 @@ export function readGlb(buffer: ArrayBuffer): THREE.BufferGeometry {
   }
   if (!json || !bin) throw new Error("GLB is missing its JSON or binary chunk");
 
-  const primitive = json.meshes?.[0]?.primitives?.[0];
+  // The first mesh, or the one called `meshName`: `kit.glb` holds every model
+  // of `scripts/build-models.mjs` in one file, one named mesh each, so the
+  // whole kit is one request.
+  const mesh =
+    meshName === undefined ? json.meshes?.[0] : json.meshes?.find((m) => m.name === meshName);
+  if (meshName !== undefined && !mesh) throw new Error(`GLB holds no mesh named ${meshName}`);
+  const primitive = mesh?.primitives?.[0];
   if (!primitive) throw new Error("GLB holds no mesh primitive");
   if (primitive.mode !== undefined && primitive.mode !== 4) {
     throw new Error(`GLB primitive mode ${primitive.mode} is not a triangle list`);
@@ -246,6 +252,7 @@ export function readGlb(buffer: ArrayBuffer): THREE.BufferGeometry {
 
 interface GlbJson {
   meshes?: {
+    name?: string;
     primitives?: { attributes: Record<string, number>; indices?: number; mode?: number }[];
   }[];
   accessors?: {

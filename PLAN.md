@@ -1032,6 +1032,28 @@ User request of 2026-12-06.
   describes. Hashes do not cross the `Transport` and a desync report carries
   no state dump (`netcode.md`).
 
+### 29. A model kit from Forma and Hullyeah ✅
+
+The engines at https://wrong.systems, tried against this project's models:
+
+- [x] **`models/` and `scripts/build-models.mjs`** (`just models`): buildings,
+      magnet and flora in Forma-Pipe, three boulders in Hullyeah-Pipe, baked into
+      `web/public/models/kit.glb` — vertex colours, team mask, crease normals,
+      baked ambient occlusion, a triangle budget per model that fails the build
+- [x] **Tier 2 draws the kit** for settlements and the magnet, with the
+      procedural models as the fallback (`vegetation.ts`, `loadKit`);
+      `readGlb` takes a mesh name
+- [x] **The flora from the kit as well**: two conifers, two broadleaves, two
+      palms, two scrubs in Forma, swapped in like the buildings. Closed solids
+      cost caps — ~0.8 M triangles at every instance cap against ~0.6 M
+- [x] **Boulders on the terrain**: bare rock sparsely, slopes thickly, through
+      the flora pass. Render-side only — no fixture hash can move
+- [x] The gallery shows the kit (`?tier=kit`) and takes a width
+- [ ] **Not done: terrain from Rootcause.** It is not published (no package,
+      no public repository), and the heightfield belongs to the simulation.
+      `docs/ASSETS.md` has the whole list of what was looked at
+- [ ] **Not measured on the §7.6 floor**, like every tier-2 feature
+
 ## Next
 
 Phase 7's remaining half is transport and signalling, and it is gated on

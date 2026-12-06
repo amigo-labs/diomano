@@ -79,12 +79,25 @@ const MAX_SCRUB = 4000;
 const MAX_BLOCKS = 2048;
 const MAX_WALKERS = 1024;
 const MAX_PICKUPS = 32;
+/**
+ * Boulders, across the three models of the kit. A planet is mostly rock and
+ * most of it is under the sea; a grown archipelago shows a few thousand rock
+ * cells, of which `ROCK_DENSITY` carry a stone. ~57 triangles each.
+ */
+const MAX_ROCKS = 1500;
+/** The share of sampled rock cells that carry a boulder on level ground. */
+const ROCK_DENSITY = 0.07;
+/** The same on a slope: scree gathers under a cliff, on whatever lies there. */
+const SCREE_DENSITY = 0.3;
+/** Height units between a cell and its lowest neighbour that make it a slope. */
+const SCREE_RELIEF = 26;
 /** Cells are sampled every N-th cell, so a full forest is legible not solid. */
 const SAMPLE_STRIDE = 2;
 /** Ticks between flora rebuilds. Vegetation grows over minutes, not frames. */
 const FLORA_REBUILD_TICKS = 15;
 
-/** Material ids, mirroring `world.rs`. Only the two the flora keys off. */
+/** Material ids, mirroring `world.rs`. Only the three the flora and rocks key off. */
+const MAT_ROCK = 0;
 const MAT_SAND = 1;
 const MAT_SOIL = 2;
 
@@ -394,6 +407,69 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
   magnets.frustumCulled = false;
   magnets.count = 0;
 
+  /** The kit's three boulders, empty until `loadKit` has them. */
+  const rocks: THREE.InstancedMesh[] = [];
+  const rockCap = Math.ceil(MAX_ROCKS / 3);
+
+  /**
+   * Fetch the model kit and put the settlements, the magnet, the flora and
+   * the boulders inside it.
+   *
+   * `kit.glb` is written by `scripts/build-models.mjs` from the Forma and
+   * Hullyeah sources in `models/`: one file, one named mesh per model, each
+   * with its colours, its team mask and its ambient occlusion in the vertices
+   * (`docs/ASSETS.md`). Tier 2 only — tier 1 keeps its blocks, for the same
+   * reason it keeps the box figure.
+   *
+   * The procedural buildings of `models.ts` are what is drawn until this
+   * resolves and what stays if it never does, exactly as the capsule stands in
+   * for the figure. All of the kit is read before any of it is used, so a file
+   * missing one model swaps nothing rather than half a village.
+   */
+  const loadKit = async (): Promise<void> => {
+    const file = "/models/kit.glb";
+    const response = await fetch(file);
+    if (!response.ok) throw new Error(`${file}: ${response.status}`);
+    const buffer = await response.arrayBuffer();
+    const kit = ["hut", "house", "keep", "wall", "citadel"].map((name) => readGlb(buffer, name));
+    const magnet = readGlb(buffer, "magnet");
+    const stones = ["rock-a", "rock-b", "rock-c"].map((name) => readGlb(buffer, name));
+    // `[species][variant]`, in `SPECIES` order, as `floraModels` lays them out.
+    const plants = ["conifer", "broadleaf", "palm", "scrub"].map((name) =>
+      ["a", "b"].map((variant) => readGlb(buffer, `${name}-${variant}`)),
+    );
+
+    buildings.forEach((mesh, kind) => {
+      const geometry = kit[kind];
+      if (!geometry) return;
+      mesh.geometry.dispose();
+      mesh.geometry = geometry;
+    });
+    flora.forEach((variants, kind) => {
+      variants.forEach((mesh, v) => {
+        const geometry = plants[kind]?.[v];
+        if (!geometry) return;
+        mesh.geometry.dispose();
+        mesh.geometry = geometry;
+      });
+    });
+    figureAttributes(magnet, 1);
+    magnets.geometry.dispose();
+    magnets.geometry = magnet;
+    for (const geometry of stones) {
+      const mesh = species(geometry, 0xffffff, rockCap);
+      rocks.push(mesh);
+      group.add(mesh);
+    }
+    // The flora pass is what scatters the boulders; do not wait for its timer.
+    floraBuiltAt = Number.NEGATIVE_INFINITY;
+  };
+  if (tier >= 2) {
+    void loadKit().catch((err: unknown) => {
+      console.warn("the model kit did not load; keeping the procedural models", err);
+    });
+  }
+
   // Lighting lives in `atmosphere.ts`, with the sun it represents.
   if (models) group.add(...flora.flat());
   group.add(...buildings, walkers, pickupMesh, magnets);
@@ -515,7 +591,9 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
    */
   const rebuildFlora = (): void => {
     const counts = flora.map((variants) => variants.map(() => 0));
+    const rockCounts = rocks.map(() => 0);
     const seaLevel = sim.e.dio_sea_level();
+    const last = sim.N - 1;
 
     for (let face = 0; face < 6; face++) {
       for (let y = 0; y < sim.N; y += SAMPLE_STRIDE) {
@@ -529,6 +607,42 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
           const fert = sim.fertility[c] ?? 0;
           const material = sim.material[c] ?? 0;
           const vary0 = hash01(face, x, y, 0);
+
+          // Boulders, before the flora and independent of it: on bare rock
+          // sparsely, and thickly wherever the ground falls away, so a cliff
+          // has scree at its foot and a raised plateau a broken edge. Hashed by
+          // cell, so a stone stays where it is until the ground under it moves.
+          if (rocks.length > 0) {
+            const height = sim.height[c] ?? 0;
+            let lowest = height;
+            if (x > 0) lowest = Math.min(lowest, sim.height[sim.idx(face, x - 1, y)] ?? height);
+            if (x < last) lowest = Math.min(lowest, sim.height[sim.idx(face, x + 1, y)] ?? height);
+            if (y > 0) lowest = Math.min(lowest, sim.height[sim.idx(face, x, y - 1)] ?? height);
+            if (y < last) lowest = Math.min(lowest, sim.height[sim.idx(face, x, y + 1)] ?? height);
+            // Measured above the waterline: every coast drops into the sea, and
+            // a beach is not a cliff for having a seabed beside it.
+            const steep = height - Math.max(lowest, seaLevel) >= SCREE_RELIEF;
+            const chance = steep ? SCREE_DENSITY : material === MAT_ROCK ? ROCK_DENSITY : 0;
+            if (hash01(face, x, y, 11) < chance) {
+              const pick = hash01(face, x, y, 12);
+              // The slab is scree; the two boulders share level ground.
+              const variant = steep && pick < 0.5 ? 2 : pick < 0.75 ? 0 : 1;
+              const mesh = rocks[variant];
+              const n = rockCounts[variant] ?? 0;
+              if (mesh && n < rockCap) {
+                const jx = onFace(x + 0.5 + (hash01(face, x, y, 13) - 0.5) * SAMPLE_STRIDE);
+                const jy = onFace(y + 0.5 + (hash01(face, x, y, 14) - 0.5) * SAMPLE_STRIDE);
+                cellDirectionInto(dir, face, jx, jy, sim.N);
+                const size = hash01(face, x, y, 15);
+                // Mostly small, now and then a landmark: the square skews it.
+                const scale = cellScale * (0.14 + size * size * 0.34);
+                place(mesh, n, surfaceAt(face, jx, jy), scale, pick * Math.PI * 2);
+                const shade = 0.85 + hash01(face, x, y, 16) * 0.3;
+                mesh.instanceColor?.setXYZ(n, shade, shade * 0.97, shade * 0.92);
+                rockCounts[variant] = n + 1;
+              }
+            }
+          }
 
           let kind: number;
           let stems: number;
@@ -592,6 +706,12 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
         }
       }
     }
+
+    rocks.forEach((mesh, v) => {
+      mesh.count = rockCounts[v] ?? 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    });
 
     for (let kind = 0; kind < flora.length; kind++) {
       const variants = flora[kind];

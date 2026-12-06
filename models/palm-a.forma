@@ -1,0 +1,38 @@
+# A palm: a trunk that curves as it rises and thins towards the crown, six
+# fronds in two joints each — the outer one drooping further — and two nuts
+# under them. Z is up; the trunk leans towards +X.
+
+def pent(r) = [(r * cos(2 * pi * i / 5), r * sin(2 * pi * i / 5)) for i in range(5)]
+
+TX = 0.20
+TZ = 0.92
+trunk = sweep(pent(0.07), bezier([(0, 0, 0), (0.02, 0, 0.40), (0.10, 0, 0.72), (TX, 0, TZ)], segs=3), scale_end=0.6)
+  | mat("bark_pale", color=(0.63, 0.54, 0.40))
+
+_inner = extrude2d([(0.05, -0.018), (0.38, -0.10), (0.38, 0.10), (0.05, 0.018)], -0.007, 0.007)
+_outer = extrude2d([(0, -0.10), (0.40, 0), (0, 0.10)], -0.007, 0.007)
+def inner(turn, droop) = _inner | rot(0, droop, 0) | rot(0, 0, turn) | move(TX, 0, TZ)
+def outer(turn, droop) = _outer | rot(0, droop + 34, 0)
+  | move(0.37 * cos(droop * pi / 180), 0, -0.37 * sin(droop * pi / 180))
+  | rot(0, 0, turn) | move(TX, 0, TZ)
+
+# Kept clear of each other at the hub: six separate blades are 72 triangles,
+# six blades united where they cross were 346.
+fronds = inner(10, 14)
+  | add(inner(70, 26))
+  | add(inner(130, 8))
+  | add(inner(190, 22))
+  | add(inner(250, 12))
+  | add(inner(310, 28))
+  | mat("frond", color=(0.40, 0.66, 0.24))
+tips = outer(10, 14)
+  | add(outer(70, 26))
+  | add(outer(130, 8))
+  | add(outer(190, 22))
+  | add(outer(250, 12))
+  | add(outer(310, 28))
+  | mat("frond_dark", color=(0.33, 0.57, 0.20))
+
+nuts = sphere(0.045, at=(TX + 0.05, 0.03, TZ - 0.06)) | decimate(faces=8)
+  | add(sphere(0.045, at=(TX - 0.04, -0.05, TZ - 0.07)) | decimate(faces=8))
+  | mat("coconut", color=(0.42, 0.29, 0.16))

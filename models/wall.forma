@@ -1,0 +1,14 @@
+# One segment of a curtain wall, a unit long: a battered plinth, the wall, and
+# a parapet with crenels cut out of it. No team parts — a wall is washed by its
+# owner's colour and never painted in it. Runs along X.
+
+plinth = extrude2d([(-0.12, 0), (0.12, 0), (0.085, 0.10), (-0.085, 0.10)], -0.5, 0.5)
+  | rot(90, 0, 90)
+  | mat("stone_dark", color=(0.58, 0.56, 0.50))
+body = box(1.0, 0.16, 0.24, z0=0.08)
+  | mat("stone", color=(0.73, 0.70, 0.64))
+walk = box(1.0, 0.24, 0.035, z0=0.30)
+  | mat("stone_dark", color=(0.58, 0.56, 0.50))
+parapet = box(1.0, 0.05, 0.12, at=(0, -0.095, 0.39))
+  | cut(box(0.11, 0.2, 0.2, at=[(-0.375, -0.095, 0.44), (-0.125, -0.095, 0.44), (0.125, -0.095, 0.44), (0.375, -0.095, 0.44)]))
+  | mat("stone", color=(0.73, 0.70, 0.64))

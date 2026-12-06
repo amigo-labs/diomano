@@ -1,0 +1,11 @@
+# A taller boulder, turned so it shares no silhouette with rock-a.
+rock = scan_fixture("rock", subdiv=3, noise=0.06)
+  | rotate(x=22, y=14, z=115)
+  | scale(x=0.36, y=0.40, z=0.50)
+  | decimate(tris=44)
+  | fix_normals()
+  | flatten_base(tol=0.02, depth=0.12)
+  | align_z0()
+assert watertight
+assert grounded
+assert tris <= 64
