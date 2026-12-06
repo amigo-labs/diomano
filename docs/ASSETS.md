@@ -84,15 +84,16 @@ heights, so the whole population stays one instanced draw call.
 ## The model kit (`web/public/models/kit.glb`)
 
 **Authored here, not sourced** — CC0 by construction, like the figure. The
-sources are in `models/`: six Forma-Pipe scripts (`hut`, `house`, `keep`,
-`wall`, `citadel`, `magnet`) and three Hullyeah-Pipe scripts (`rock-a`, `-b`,
-`-c`). `scripts/build-models.mjs` (`just models`) turns them into one GLB with
-a named mesh per model, ~270 KB, 3,254 triangles in all. Run it after editing
-a source and commit the result.
+sources are in `models/`: fourteen Forma-Pipe scripts — the buildings (`hut`,
+`house`, `keep`, `wall`, `citadel`), the `magnet`, and the flora, two variants
+a species (`conifer`, `broadleaf`, `palm`, `scrub`, each `-a` and `-b`) — and
+three Hullyeah-Pipe scripts (`rock-a`, `-b`, `-c`). `scripts/build-models.mjs`
+(`just models`) turns them into one GLB with a named mesh per model, ~370 KB,
+4,260 triangles in all. Run it after editing a source and commit the result.
 
 | Engine | Version | Licence | Used for |
 |---|---|---|---|
-| [Forma](https://wrong.systems/forma) (`forma-3d`) | 0.4.5 | GPL-3.0-or-later | buildings and the magnet: booleans, frusta, extrusions, `--strict` watertightness |
+| [Forma](https://wrong.systems/forma) (`forma-3d`) | 0.4.5 | GPL-3.0-or-later | buildings, the magnet and the flora: booleans, sweeps, extrusions, decimation, `--strict` watertightness |
 | [Hullyeah](https://wrong.systems/hullyeah) (`hullyeah-3d`) | 0.4.0 | MIT OR Apache-2.0 | boulders (`scan_fixture("rock")`, decimated, flat-based); the grounded check on every model |
 
 **Neither engine ships and neither is a dependency.** They are fetched by

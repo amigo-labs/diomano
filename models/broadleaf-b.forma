@@ -1,0 +1,18 @@
+# The spreading broadleaf: lower, wider, its crown in three flattened masses.
+
+def sq(h) = [(-h, -h), (h, -h), (h, h), (-h, h)]
+
+trunk = revolve([(0, 0), (0.18, 0), (0.11, 0.06), (0.08, 0.26), (0.066, 0.52), (0, 0.52)], segs=6)
+  | mat("bark", color=(0.48, 0.35, 0.23))
+boughs = sweep(sq(0.028), [(0, 0, 0.36), (0.34, -0.06, 0.58)], scale_end=0.55)
+  | add(sweep(sq(0.026), [(0, 0, 0.38), (-0.30, 0.18, 0.60)], scale_end=0.55))
+  | mat("bark", color=(0.48, 0.35, 0.23))
+
+crown = sphere(0.40, at=(0, 0, 0)) | decimate(faces=56) | scale(1.22, 1.22, 0.64) | move(0, 0, 0.78)
+  | mat("leaf", color=(0.31, 0.61, 0.20))
+lobe1 = sphere(0.25, at=(0, 0, 0)) | decimate(faces=18) | scale(1.1, 1.1, 0.75) | move(0.38, -0.08, 0.64)
+  | mat("leaf_dark", color=(0.26, 0.53, 0.17))
+lobe2 = sphere(0.24, at=(0, 0, 0)) | decimate(faces=18) | scale(1.1, 1.1, 0.75) | move(-0.34, 0.20, 0.66)
+  | mat("leaf_dark", color=(0.26, 0.53, 0.17))
+lobe3 = sphere(0.20, at=(0, 0, 0)) | decimate(faces=18) | scale(1.1, 1.1, 0.8) | move(0.04, 0.34, 0.80)
+  | mat("leaf_light", color=(0.37, 0.67, 0.24))

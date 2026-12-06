@@ -3,7 +3,7 @@
  *
  * Run it after editing a source:  node scripts/build-models.mjs [--preview DIR]
  *
- * The buildings and the magnet are written in Forma-Pipe (https://wrong.systems
+ * The buildings, the magnet and the flora are written in Forma-Pipe (https://wrong.systems
  * /forma — a headless CAD kernel: booleans, bevels, lofts), the boulders in
  * Hullyeah-Pipe (https://wrong.systems/hullyeah — mesh conditioning: a scan
  * fixture, decimated to a budget). Both are fetched by `npx` at the versions
@@ -67,6 +67,17 @@ const MODELS = [
   // `vegetation.ts` rings the outer buildings around.
   { name: "citadel", file: "citadel.forma", budget: 1800, crease: 40, scale: 0.8 },
   { name: "magnet", file: "magnet.forma", budget: 220, crease: 40 },
+  // The flora, two variants a species. Drawn by the thousand (`MAX_CONIFERS`
+  // and its siblings in `vegetation.ts`), so these are the budgets that matter:
+  // a triangle here is up to 4,000 on the planet.
+  { name: "conifer-a", file: "conifer-a.forma", budget: 90, crease: 35 },
+  { name: "conifer-b", file: "conifer-b.forma", budget: 90, crease: 35 },
+  { name: "broadleaf-a", file: "broadleaf-a.forma", budget: 210, crease: 25 },
+  { name: "broadleaf-b", file: "broadleaf-b.forma", budget: 210, crease: 25 },
+  { name: "palm-a", file: "palm-a.forma", budget: 190, crease: 30 },
+  { name: "palm-b", file: "palm-b.forma", budget: 190, crease: 30 },
+  { name: "scrub-a", file: "scrub-a.forma", budget: 48, crease: 0 },
+  { name: "scrub-b", file: "scrub-b.forma", budget: 48, crease: 0 },
   // Faceted on purpose: a boulder with averaged normals is a potato. Painted
   // here, since a scan fixture has no materials: the terrain shader's rock
   // (`MAT_ROCK` in `planet.ts`), a little lighter, as a stone on it would be.
@@ -492,7 +503,7 @@ try {
     const mesh = bake(tris, model);
     built.push({ name: model.name, ...mesh });
     console.log(
-      `${model.name.padEnd(8)} ${String(tris.length).padStart(5)} Δ of ${String(model.budget).padStart(4)}   ${String(mesh.position.length / 3).padStart(5)} vertices`,
+      `${model.name.padEnd(12)} ${String(tris.length).padStart(5)} Δ of ${String(model.budget).padStart(4)}   ${String(mesh.position.length / 3).padStart(5)} vertices`,
     );
   }
   writeKit(built);

@@ -653,6 +653,16 @@ material — scree under a cliff, a broken edge on a raised plateau. Up to
 `MAX_ROCKS` = 1,500 instances in three draw calls, ~85k triangles at the cap.
 Tier 1 loads none of it.
 
+**The kit replaces the tier-2 flora too**, by the same swap: conifers in three
+or four skirts that lighten towards the tip (76 and 86 Δ), broadleaves with a
+flared trunk, two boughs and a crown of decimated masses (198 Δ), palms on a
+swept, tapering trunk with six two-jointed fronds (182 Δ), and scrub cut flat
+at the ground (42 Δ). Forma only makes closed solids, so every skirt and blade
+pays for a cap the open cones and planes of `models.ts` did not: at every
+instance cap the flora is about 0.8 M triangles where the procedural set was
+about 0.6 M. A grown planet is far below the caps, and the number is unmeasured
+on the §7.6 floor like the rest of tier 2.
+
 Each model carries its triangle budget in its comment. A fully grown planet at
 every cap is around **0.6 M triangles at tier 2**, which integrated graphics
 rasterises comfortably and which tier 1 never pays.

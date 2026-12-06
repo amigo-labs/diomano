@@ -1,0 +1,12 @@
+# The slender conifer: four narrow skirts, taller than its sibling.
+
+trunk = cone(0.055, 0.025, 0.36, segs=5, z0=0)
+  | mat("bark", color=(0.48, 0.35, 0.23))
+skirt1 = cone(0.27, 0.06, 0.32, segs=6, z0=0.15, at=(-0.010, 0.010, 0))
+  | mat("needle_dark", color=(0.17, 0.42, 0.14))
+skirt2 = cone(0.22, 0.05, 0.30, segs=6, z0=0.37, at=(0.012, 0.004, 0), rot=(0, 0, 30))
+  | mat("needle", color=(0.21, 0.50, 0.16))
+skirt3 = cone(0.17, 0.04, 0.28, segs=6, z0=0.58, at=(-0.006, -0.010, 0), rot=(0, 0, 10))
+  | mat("needle", color=(0.21, 0.50, 0.16))
+tip = cone(0.115, 0.0, 0.34, segs=6, z0=0.78, at=(0.004, 0.006, 0), rot=(0, 0, 40))
+  | mat("needle_light", color=(0.27, 0.57, 0.20))

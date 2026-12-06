@@ -1,0 +1,5 @@
+# Scrub: two pressed lumps, never a trunk, cut flat where they meet the ground.
+lump1 = sphere(0.40, at=(0, 0, 0)) | decimate(faces=14) | scale(1.2, 1.2, 0.58) | move(0, 0, 0.13) | bisect(normal=(0, 0, 1), offset=0.0, clear_inner=true)
+  | mat("scrub", color=(0.36, 0.48, 0.17))
+lump2 = sphere(0.26, at=(0, 0, 0)) | decimate(faces=10) | scale(1.2, 1.2, 0.6) | move(0.28, -0.14, 0.09) | bisect(normal=(0, 0, 1), offset=0.0, clear_inner=true)
+  | mat("scrub_light", color=(0.43, 0.55, 0.21))

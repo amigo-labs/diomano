@@ -412,8 +412,8 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
   const rockCap = Math.ceil(MAX_ROCKS / 3);
 
   /**
-   * Fetch the model kit and put the settlements, the magnet and the boulders
-   * inside it.
+   * Fetch the model kit and put the settlements, the magnet, the flora and
+   * the boulders inside it.
    *
    * `kit.glb` is written by `scripts/build-models.mjs` from the Forma and
    * Hullyeah sources in `models/`: one file, one named mesh per model, each
@@ -434,12 +434,24 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
     const kit = ["hut", "house", "keep", "wall", "citadel"].map((name) => readGlb(buffer, name));
     const magnet = readGlb(buffer, "magnet");
     const stones = ["rock-a", "rock-b", "rock-c"].map((name) => readGlb(buffer, name));
+    // `[species][variant]`, in `SPECIES` order, as `floraModels` lays them out.
+    const plants = ["conifer", "broadleaf", "palm", "scrub"].map((name) =>
+      ["a", "b"].map((variant) => readGlb(buffer, `${name}-${variant}`)),
+    );
 
     buildings.forEach((mesh, kind) => {
       const geometry = kit[kind];
       if (!geometry) return;
       mesh.geometry.dispose();
       mesh.geometry = geometry;
+    });
+    flora.forEach((variants, kind) => {
+      variants.forEach((mesh, v) => {
+        const geometry = plants[kind]?.[v];
+        if (!geometry) return;
+        mesh.geometry.dispose();
+        mesh.geometry = geometry;
+      });
     });
     figureAttributes(magnet, 1);
     magnets.geometry.dispose();

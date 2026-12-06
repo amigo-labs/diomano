@@ -30,7 +30,7 @@ const only = params.get("tier");
 const tiers: ModelTier[] = only === "1" ? [1] : only === "2" || only === "kit" ? [2] : [1, 2];
 /**
  * `?tier=kit` is tier 2 as the game draws it once `kit.glb` has loaded: the
- * Forma buildings and magnet in place of the procedural ones, and the three
+ * Forma buildings, magnet and flora in place of the procedural ones, and the three
  * Hullyeah boulders after the flora. `?tier=2` stays the procedural fallback.
  */
 const useKit = only === "kit";
@@ -137,6 +137,9 @@ async function build(): Promise<void> {
       houses.citadel = readGlb(kit, "citadel");
       props.magnet = readGlb(kit, "magnet");
       stones = ["rock-a", "rock-b", "rock-c"].map((name) => readGlb(kit, name));
+      flora.geometries = ["conifer", "broadleaf", "palm", "scrub"].map((name) =>
+        ["a", "b"].map((variant) => readGlb(kit, `${name}-${variant}`)),
+      );
     }
 
     for (const player of [0, 1] as const) {
