@@ -82,8 +82,9 @@ islands, raising the ground between them is the player's job.
 
 ## What is not here
 
-No netcode. Phase 7 is deliberately unbuilt: no WebRTC, no lockstep, no command
-frames on a wire, no Durable Objects. The simulation already advances by
+No network play. Phase 7 is half built: lockstep and command frames exist and
+run over a loopback `Transport` (`web/src/netcode`, `just verify-lockstep`), but
+there is no WebRTC, no signalling and no Durable Objects. The simulation already advances by
 `tick(commands: &[Command])` and nothing else, so netcode is later a transport
 concern — and `just verify-cross` is the evidence that it will be worth starting.
 

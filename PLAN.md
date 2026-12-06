@@ -1006,6 +1006,32 @@ written down.
 - [ ] Turtle on the terrains without a land path. Hard over normal sits on
   the gate. No sinking effect on screen yet.
 
+### 28. Simpler controls, a more natural light, and a spec audit ✅
+
+User request of 2026-12-06.
+
+- [x] Left button raises, right button lowers, held and paced by the tick like
+  `R` / `F`, which stay. The magnet is a menu slice; Space or a middle click
+  opens the menu; middle drag orbits (`hand.ts`, `camera.ts`, `radial.ts`,
+  `verify-input` covers it).
+- [x] One sun-colour ramp by the sun's height (`dioSunColour`), cloud shadows
+  on the sea and on instanced objects, objects dark past the terminator,
+  self-shaded clouds, a glitter lobe on the sea.
+- [x] Every spec read against the code. Fixed here: the stale texts in
+  `pacing.md`, `verbs.md`, `rendering.md`, `netcode.md` and the README, and
+  the missing pacing §5 test.
+- [ ] Found and left, because each moves the state hash and the measured
+  balance: modifiers do not cost more (`verbs.md` says they do); a map
+  manifest is parsed but never loaded by the client or the CLI; walkers may
+  leave their own influence onto neutral ground once a magnet has ever been
+  placed (`simulation.md`); a levelling stroke clears a swamp only on the
+  cells it moves; the opponent may flood, moat or dig a coast before the
+  first wave above easy.
+- [ ] Found and left, tools: `web/tools/harness.mjs` does not exist and
+  `play.mjs` neither flattens a 7x7 nor writes the JSON samples `pacing.md`
+  describes. Hashes do not cross the `Transport` and a desync report carries
+  no state dump (`netcode.md`).
+
 ## Next
 
 Phase 7's remaining half is transport and signalling, and it is gated on
@@ -1016,16 +1042,11 @@ still un-designed — design it first, because the Lobby DO must not stay alive 
 a match, that is failure mode 5, and it will never show up in testing with two
 people and one match.
 
-Playtest balance is the other open item, now that matches actually resolve: the
-war-phase AI beats a passive player by sudden death in a couple of minutes, the
-causeway invites a dig-and-turtle counter whose price (your own expansion) is
-asserted nowhere, and the §5.5 target of "roughly 15 minutes" per match has not
-been measured against a human. Phase 8's playtesting can finally begin, because
-there is finally a game to playtest.
-
-The first of those three is now designed rather than only observed:
-`docs/specs/pacing.md` carries the five rule changes that stop a passive player
-losing to the marching army — a siege that subdues instead of razing, an
-influence floor at the spawn pedestal, a 90-second grace window before sudden
-death, sudden death armed only by the first wave, and an opponent whose war
-phase waits for that same wave. Not implemented; the fixtures move when it is.
+Playtest balance is the other open item. The passive-player defect that used
+to head this paragraph is fixed: all five rules of `docs/specs/pacing.md` are in
+the code (a siege that subdues instead of razing, the home core, the 90-second
+grace countdown, sudden death armed by the first wave, an opponent that does
+not strike before it), and `just sweep` holds the idle player to it. What is
+still unmeasured is a human: the causeway invites a dig-and-turtle counter
+whose price (your own expansion) is asserted nowhere, and the §5.5 target of
+"roughly 15 minutes" per match has only ever been measured against scripts.

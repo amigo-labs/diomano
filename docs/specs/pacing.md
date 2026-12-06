@@ -100,10 +100,12 @@ Tests: replace `a_besieged_settlement_falls_slowly_enough_to_save` with
 /// death means "my land drowned" instead of "my huts fell", too little to
 /// live on.
 pub const SANCTUARY_STRENGTH: i32 = 1; // contribution 1 * INFLUENCE_REACH = 6
+// As built: + 1 per wave landed, capped at SANCTUARY_MAX = 3 (6 / 12 / 18).
 ```
 
 Seeded at `settlements::STARTS[player]` in the same bucket level as a tier-1
-settlement, and only while `w.habitable(cell)`. It is an ordinary contribution
+settlement, and only while the pedestal stands above the sea (as built,
+`flowfield::home_core_stands` deliberately ignores the cell's material). It is an ordinary contribution
 through the ordinary zero-sum combine, so nothing about §4.5 changes.
 
 Symmetric: the opponent gets the same core. Deliberate — a one-sided floor would
@@ -257,5 +259,5 @@ and that note gets rewritten by the same change.
 - Are 90 seconds enough to found a settlement from a bare home core? A 3x3
   plateau is 60 progress at `BUILD_RATE = 2` — 30 ticks of building, but
   flattening it by hand takes longer. Measure it.
-- If a siege cannot raze, earthquake (cost 200) becomes the only real attacking
+- If a siege cannot raze, earthquake (cost 120 as built; 200 is the swamp) becomes the only real attacking
   move. Too expensive, or too cheap?

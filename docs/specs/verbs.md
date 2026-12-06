@@ -41,6 +41,9 @@ Multiply the verb set without adding verbs:
 - **Thrown vs. poured** — thrown: large radius at the impact point. Poured:
   small radius directly under the hand.
 - **Increased / extreme** — same verb scaled, at proportionally higher cost.
+  **Not implemented:** `powers.rs` charges the flat `power_cost` whatever the
+  modifier; only the radius scales. Charging for it moves the state hash and
+  every measured balance table, so it waits for a decision.
 - **One-shot pickups** — free single-use powers lying on the terrain.
 
   They spawn on ground **nobody holds** (`influence == 0`), every 900 ticks, up
@@ -73,14 +76,15 @@ terrain = "archipelago"      # archipelago | pangaea | volcano
 
 [mode]
 kind = "conquest"
-waves = 7                    # [START]
+waves = 3                    # measured: three waves, five minutes apart
 score = "per_wave"
 
 [mode.tide]
-telegraph_ticks = 300        # [START] 10 s visible warning
-impact_ticks    = 150        # [START] 5 s surge and recede
-recovery_ticks  = 900        # [START] 30 s calm to rebuild
-escalation      = 115        # [START] percent per wave, integer
+telegraph_ticks = 900        # 30 s visible warning
+impact_ticks    = 600        # 20 s surge and recede
+recovery_ticks  = 7500       # 250 s calm to rebuild
+lull_ticks      = 2700       # 90 s before the first telegraph
+escalation      = 150        # percent per wave, integer
 strength        = 48         # [START] first wave's peak, in height units
 
 [powers.earthquake]

@@ -217,7 +217,7 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   // The timed sequence, in the order they are worth learning. Each retires the
   // moment the player does the thing; see `sync` for the stagger.
   const levelHint: Hint = {
-    text: "Linke Maustaste hebt Land, rechte senkt es — auf flachem Boden baut dein Volk.",
+    text: "Ebne Land neben deinem Dorf: linke Maustaste hebt, rechte senkt.",
     done: false,
   };
   const magnetHint: Hint = {

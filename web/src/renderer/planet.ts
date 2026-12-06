@@ -261,7 +261,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   const vec3 MAT_SWAMP = vec3(0.16, 0.30, 0.14);
 
   // How far a weight is pushed around before the boundary is decided, and how
-  // hard the decision then is. 0.42 / 3.0: enough spread that the winner in an
+  // hard the decision then is. 0.50 / 4.0: enough spread that the winner in an
   // overlap is genuinely the noise's choice, sharp enough that the transition
   // is a fringe of a cell rather than a fade across one.
   const float SPLAT_SPREAD = 0.50;

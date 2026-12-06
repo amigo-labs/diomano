@@ -194,8 +194,8 @@ seeds and demands identical hashes.
 - Cloudflare Realtime for TURN. **Not implemented.**
 - Durable Objects: Lobby (signalling), Directory, Budget Gatekeeper. **Not
   implemented — and see the §6.6 rule below before any of them are.**
-- Static assets. **Implemented** — `wrangler.jsonc`, deployed by the `deploy` job
-  in `.github/workflows/ci.yml`.
+- Static assets. **Implemented** — `wrangler.jsonc`, deployed by Cloudflare's git
+  integration; CI does not deploy at all (see below).
 
 ### Static hosting
 
@@ -245,8 +245,9 @@ built on. `just cf-build` runs the same script locally and will skip straight pa
 the install. If Cloudflare's image blocks the rustup download, the build fails there
 and the fallback is to move the deploy to CI with a token.
 
-`just deploy-check` validates the config with no credentials and runs inside `just
-check`, so a malformed deploy config fails on the pull request rather than as a
+`just deploy-check` validates the config with no credentials and runs as its own
+step in `.github/workflows/ci.yml` (not inside `just check`: it needs the
+production build), so a malformed deploy config fails on the pull request rather than as a
 failed deploy after merge. The script also refuses to finish if `web/dist` lacks
 `index.html` or `diomano.wasm`: an assets-only Worker with no assets is a
 *successful* deploy of a blank site, which is worse than a failed build.
