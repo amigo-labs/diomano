@@ -6,7 +6,7 @@ members = ["crates/diomano-sim", "crates/diomano-wasm", "crates/diomano-cli"]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/amigo-labs/amigo-diomano"
+repository = "https://github.com/amigo-labs/diomano"
 
 [workspace.dependencies]
 # `default-features = false` here so each consumer opts in explicitly; the wasm
