@@ -77,3 +77,11 @@ export const CONTROLS: readonly (readonly [string, string])[] = [
   ["+ / = / − / M", "lauter / leiser / stumm"],
   ["F1 oder ?", "diese Steuerung ein- und ausblenden"],
 ] as const;
+
+/**
+ * How many rows of `CONTROLS` the title card shows: the two buttons, the menu,
+ * the orbit and the zoom. The card is read once, before the player has touched
+ * anything, and eleven rows there were a wall in front of the one thing the
+ * card is for. The rest are a key away in the match, where they are needed.
+ */
+export const TITLE_CONTROLS = 5;

@@ -151,6 +151,7 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       <div class="hud-tide">Welle 1 · Ruhig</div>
       <div class="hud-waves"></div>
       <div class="hud-doom"></div>
+      <div class="hud-land"><span class="mine">Du <b>50</b> %</span><span class="theirs">Gegner <b>50</b> %</span></div>
       <div class="hud-bar"><i></i></div>
     </div>
     <div class="hud-banner"></div>
@@ -177,6 +178,8 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   const wavesLine = root.querySelector<HTMLElement>(".hud-waves")!;
   const doomLine = root.querySelector<HTMLElement>(".hud-doom")!;
   const bar = root.querySelector<HTMLElement>(".hud-bar i")!;
+  const landMine = root.querySelector<HTMLElement>(".hud-land .mine b")!;
+  const landTheirs = root.querySelector<HTMLElement>(".hud-land .theirs b")!;
   const bannerEl = root.querySelector<HTMLElement>(".hud-banner")!;
   const hintEl = root.querySelector<HTMLElement>(".hud-hint")!;
   const controlsEl = root.querySelector<HTMLElement>(".hud-controls")!;
@@ -448,6 +451,8 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       if (pct !== shownShare) {
         shownShare = pct;
         bar.style.width = `${pct}%`;
+        landMine.textContent = String(pct);
+        landTheirs.textContent = String(100 - pct);
       }
 
       if (now >= bannerUntil) bannerEl.classList.remove("shown");
