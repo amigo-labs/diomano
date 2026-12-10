@@ -17,13 +17,24 @@
 //! field, so a rule is always a pure function of one cell.
 
 use crate::world::{
-    HEIGHT_MAX, HEIGHT_MIN, MAT_ASH, MAT_ROCK, MAT_SAND, MAT_SOIL, MAT_SWAMP, N, TERRACE, World,
+    HEIGHT_MAX, HEIGHT_MIN, MAT_ASH, MAT_ROCK, MAT_SAND, MAT_SOIL, MAT_SWAMP, N, S, TERRACE, World,
     idx, mat_bit, neighbour_flat,
 };
 
 /// Angle of repose, in height units (§4.4 `[START]`).
 pub const REPOSE_SAND: i32 = 24;
 pub const REPOSE_ASH: i32 = 16;
+
+/// The angle of repose by material id. Only sand and ash slide: every other
+/// entry, and every id past the end, is an angle no slope reaches.
+const REPOSE: [i32; 5] = {
+    let mut t = [i32::MAX / 2; 5];
+    t[MAT_SAND as usize] = REPOSE_SAND;
+    t[MAT_ASH as usize] = REPOSE_ASH;
+    t
+};
+const _: () =
+    assert!(MAT_SAND < 4 && MAT_ASH < 4, "the last REPOSE entry stands for every id past it");
 /// Ticks a cell must stay dry and bare before fertility starts to decay.
 pub const DRY_DECAY_AFTER: i32 = 600;
 
@@ -531,11 +542,22 @@ fn granular_half(w: &mut World, parity: usize) {
             // parity test visited them, without the test.
             for x in ((parity + y) & 1..N).step_by(2) {
                 let a = idx(face, x, y);
-                let repose = match w.material[a] {
-                    MAT_SAND => REPOSE_SAND,
-                    MAT_ASH => REPOSE_ASH,
-                    _ => continue,
-                };
+                // One test for "not granular" and "at rest" alike. Which cells
+                // are sand is a pattern no branch predictor learns, so the
+                // angle comes from a table in which everything else can never
+                // exceed it. And a grain moves only when a neighbour sits more
+                // than its angle below it by a whole quarter — `moved` below
+                // rounds anything less to nothing — so a cell within that of
+                // its lowest neighbour does nothing in any direction: the sea
+                // floor, a beach, and every slope lying exactly at its angle,
+                // which is where slumping leaves them. Asked once here instead
+                // of four times below, where each was a coin toss.
+                let repose = REPOSE[(w.material[a] as usize).min(REPOSE.len() - 1)];
+                let floor =
+                    w.height[a + S].min(w.height[a + 1]).min(w.height[a - S]).min(w.height[a - 1]);
+                if i32::from(w.height[a]) - i32::from(floor) < repose + 4 {
+                    continue;
+                }
                 for dir in 0..4usize {
                     let b = neighbour_flat(a, dir);
                     let diff = i32::from(w.height[a]) - i32::from(w.height[b]);
