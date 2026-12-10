@@ -13,10 +13,10 @@
  * than when a module finishes running. `showTitle` therefore fills in the parts
  * that come from code — the controls table, the remembered volume — and gates
  * the click: until `markReady()` says the world behind the card is standing,
- * clicking it does nothing and the hint says so.
+ * clicking it does nothing and the start button says so.
  */
 
-import { CONTROLS } from "./verbs";
+import { CONTROLS, TITLE_CONTROLS } from "./verbs";
 
 /**
  * The one setting the shell offers, wired straight to `audio.ts`.
@@ -121,7 +121,7 @@ export function createUi(): Ui {
         // `CONTROLS` is a fixed table of literals in `verbs.ts`, but building
         // rows with `createElement`/`textContent` keeps that true rather than
         // trusting it.
-        for (const [key, verb] of CONTROLS) {
+        for (const [key, verb] of CONTROLS.slice(0, TITLE_CONTROLS)) {
           const row = table.insertRow();
           row.insertCell().textContent = key;
           row.insertCell().textContent = verb;
@@ -131,7 +131,7 @@ export function createUi(): Ui {
       const level = Math.round(volume.get() * 100);
       const slider = el.querySelector<HTMLInputElement>("#volume");
       const readout = el.querySelector<HTMLOutputElement>("output");
-      const hint = el.querySelector<HTMLElement>("#title-hint");
+      const hint = el.querySelector<HTMLButtonElement>("#title-hint");
       if (slider) {
         slider.value = String(level);
         if (readout) readout.textContent = `${level}%`;
@@ -181,19 +181,38 @@ export function createUi(): Ui {
       // would cost the audio unlock for nothing.
       let ready = false;
       const started = new Promise<void>((resolve) => {
-        el.addEventListener("pointerdown", () => {
+        const start = (): void => {
           if (!ready) return;
+          ready = false;
+          removeEventListener("keydown", onKey);
           el.classList.add("overlay-hidden");
           // Remove after the fade so the canvas gets the pointer back.
           setTimeout(clear, 650);
           resolve();
-        });
+        };
+        // Enter starts the match from anywhere on the card — a key press is an
+        // activation gesture for audio exactly as a click is. Not from a level
+        // button, where Enter is how the keyboard chooses that level, and the
+        // start button's own Enter arrives as its click.
+        const onKey = (ev: KeyboardEvent): void => {
+          if (ev.key !== "Enter" || ev.repeat) return;
+          if (ev.target instanceof HTMLButtonElement) return;
+          start();
+        };
+        el.addEventListener("pointerdown", start);
+        hint?.addEventListener("click", start);
+        addEventListener("keydown", onKey);
       });
 
       return {
         markReady(): void {
           ready = true;
-          if (hint) hint.textContent = "Klicken, um zu beginnen";
+          if (hint) {
+            hint.textContent = "Spiel beginnen";
+            hint.disabled = false;
+            // So that Enter and Space start the match without a mouse.
+            hint.focus({ preventScroll: true });
+          }
         },
         started,
       };
@@ -253,13 +272,25 @@ export function createUi(): Ui {
             <button data-restart="new">Neue Welt</button>
           </p>
         </div>`;
+      // Once, whichever arrives first: a mouse sends the pointerdown and then
+      // the click, the keyboard only the click.
+      let chosen = false;
       for (const button of el.querySelectorAll("button")) {
-        button.addEventListener("pointerdown", (ev) => {
+        const restart = (ev: Event): void => {
           // The overlay itself must not treat this as a stray click anywhere.
           ev.stopPropagation();
+          if (chosen) return;
+          chosen = true;
           onRestart(button.dataset.restart === "new");
-        });
+        };
+        button.addEventListener("pointerdown", restart);
+        button.addEventListener("click", restart);
       }
+      // The card arrives while the player's hands are on the keyboard as often
+      // as on the mouse; Enter plays again.
+      el.querySelector<HTMLButtonElement>("button[data-restart='same']")?.focus({
+        preventScroll: true,
+      });
     },
 
     hide: clear,

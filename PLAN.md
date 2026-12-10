@@ -1081,6 +1081,33 @@ machine, median of nine:
 - [ ] **Not measured on the §7.6 floor**, and not the client's frame: the
       renderer, the uploads and the GPU are untouched by this
 
+### 31. The shell, read as a stranger would ✅
+
+Looked at in the built client rather than in the source, at three window sizes:
+
+- [x] **The title card has a way in.** A filled `Spiel beginnen` button where
+      a line of pulsing grey used to be the dimmest thing on the card; it reads
+      `Lädt …` and is disabled until the world stands. A click anywhere still
+      starts, and so does Enter — except on a level button, where Enter chooses
+      the level
+- [x] **Five bindings, not eleven** (`TITLE_CONTROLS` in `verbs.ts`): the two
+      buttons, the menu, orbit and zoom. The rest are on F1 in the match, and
+      the card says so
+- [x] **Cards on a panel of their own.** The scrim shows the planet, so a
+      continent coming round behind a line left pale text on pale ground. The
+      panel scrolls in a window shorter than itself, stacks key over verb in a
+      narrow one and tightens in a short one
+- [x] **The panel in the corner says whose bar it is**: `Du 43 %` and
+      `Gegner 57 %` over a bar that was two unlabelled colours, on a carrier
+      like the coaching line's, a size larger
+- [x] **Keyboard:** focus rings, the end card focuses `Nochmal spielen` and
+      its buttons answer a key as well as a pointer; `lang="de"` on a page
+      whose every string is German; the pulse respects reduced motion
+- [x] `just verify-boot`, `just play` and `just verify-input` green
+- [ ] **Not done: touch.** The verbs are two mouse buttons and a wheel; a
+      phone gets a card that fits and a game it cannot play
+- [ ] **Not done:** choosing another level from the end card, and a pause
+
 ## Next
 
 Phase 7's remaining half is transport and signalling, and it is gated on

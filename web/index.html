@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="de">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -70,6 +70,22 @@
         opacity: 0;
         pointer-events: none;
       }
+      /*
+        The card itself. The text used to sit straight on the scrim, and the
+        scrim is thin enough to show the planet — so wherever a continent or a
+        cloud bank came round behind a line, that line was pale text on pale
+        ground. A panel of its own keeps every line on the same dark, and it
+        scrolls rather than clips when the window is shorter than the card.
+      */
+      .overlay > div {
+        box-sizing: border-box;
+        max-width: min(56em, 94vw);
+        max-height: 96vh;
+        overflow-y: auto;
+        padding: 30px 44px 26px;
+        border-radius: 14px;
+        background: rgba(6, 9, 16, 0.74);
+      }
       .overlay h1 {
         font-size: 44px;
         letter-spacing: 0.14em;
@@ -94,9 +110,49 @@
         text-align: right;
         white-space: nowrap;
       }
-      .overlay .hint {
+      .overlay .more {
         color: #8a93a8;
+        font-size: 13px;
+        margin: -14px 0 24px;
+      }
+      /*
+        The way in. It used to be a line of grey text that pulsed at the very
+        bottom — the dimmest thing on a card whose whole purpose is to be left.
+        A click anywhere on the card still starts the match; this is what says
+        so, and what the keyboard lands on.
+      */
+      .overlay button.start {
+        display: block;
+        margin: 4px auto 0;
+        padding: 11px 38px;
+        border-color: #ffe9c0;
+        background: #ffe9c0;
+        color: #10141c;
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+      }
+      .overlay button.start:hover {
+        background: #fff6e2;
+        color: #10141c;
+      }
+      .overlay button.start:disabled {
+        border-color: #3a4250;
+        background: none;
+        color: #8a93a8;
+        font-weight: 400;
+        cursor: progress;
         animation: overlay-pulse 2.4s ease-in-out infinite;
+      }
+      .overlay .start-note {
+        color: #6b7484;
+        font-size: 12px;
+        margin: 10px 0 0;
+      }
+      .overlay button:focus-visible,
+      .overlay input:focus-visible {
+        outline: 2px solid #ffe9c0;
+        outline-offset: 3px;
       }
       .overlay button {
         background: none;
@@ -115,6 +171,54 @@
       @keyframes overlay-pulse {
         50% {
           opacity: 0.45;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .overlay button.start:disabled {
+          animation: none;
+        }
+      }
+      /* A short window: the way in stays on screen without scrolling. */
+      @media (max-height: 660px) {
+        .overlay {
+          line-height: 1.45;
+        }
+        .overlay > div {
+          padding: 14px 32px 14px;
+        }
+        .overlay h1 {
+          font-size: 32px;
+        }
+        .overlay .premise,
+        .overlay table,
+        .overlay .volume,
+        .overlay .level {
+          margin-bottom: 12px;
+        }
+        .overlay .more {
+          margin: -6px 0 12px;
+        }
+        .overlay button.start {
+          padding: 7px 30px;
+        }
+      }
+      /* A narrow window: the key above its verb instead of beside it. */
+      @media (max-width: 620px) {
+        .overlay > div {
+          padding: 22px 18px 20px;
+        }
+        .overlay h1 {
+          font-size: 34px;
+        }
+        .overlay table:not(.waves) td {
+          display: block;
+          padding: 0 4px;
+          text-align: center;
+        }
+        .overlay table:not(.waves) td:first-child {
+          text-align: center;
+          white-space: normal;
+          padding-top: 8px;
         }
       }
       /*
@@ -314,10 +418,20 @@
       .hud.hud-hidden {
         opacity: 0;
       }
+      /*
+        A carrier, for the reason the coaching line has one: the camera puts
+        sunlit sea and cloud in this corner as readily as space, and four lines
+        of grey with a drop shadow did not survive either.
+      */
       .hud-panel {
         position: absolute;
-        top: 18px;
-        left: 20px;
+        top: 12px;
+        left: 12px;
+        min-width: 172px;
+        padding: 9px 14px 12px;
+        border-radius: 10px;
+        background: rgba(8, 11, 18, 0.6);
+        font-size: 14px;
         text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
       }
       .hud-mana {
@@ -326,12 +440,12 @@
       }
       .hud-mana b {
         color: #ffd75e;
-        font-size: 17px;
+        font-size: 20px;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
       }
       .hud-tide {
-        color: #a8b0c0;
+        color: #c8cdd8;
         margin-top: 1px;
       }
       /* The wave is coming, or landing. The one place the panel raises its voice. */
@@ -344,9 +458,11 @@
         of the panel that uses both sides' colours.
       */
       .hud-waves {
-        letter-spacing: 0.35em;
-        color: #6b7484;
-        margin-top: 1px;
+        font-size: 17px;
+        line-height: 1.2;
+        letter-spacing: 0.3em;
+        color: #8a93a8;
+        margin-top: 2px;
       }
       .hud-waves .won {
         color: #ffb347;
@@ -379,12 +495,30 @@
         (uGodA / uGodB in planet.ts), so the bar and the planet agree.
       */
       .hud-bar {
-        width: 96px;
-        height: 4px;
-        margin-top: 7px;
-        border-radius: 2px;
+        height: 6px;
+        margin-top: 3px;
+        border-radius: 3px;
         background: #6e83ad;
         overflow: hidden;
+      }
+      /*
+        Whose end of the bar is whose, and how much. The bar alone was two
+        colours and no legend: a player had to already know that cream was
+        theirs to read it at all.
+      */
+      .hud-land {
+        display: flex;
+        justify-content: space-between;
+        gap: 14px;
+        margin-top: 8px;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .hud-land .mine {
+        color: #ffe9c0;
+      }
+      .hud-land .theirs {
+        color: #9fb4de;
       }
       .hud-bar i {
         display: block;
@@ -524,6 +658,7 @@
         <h1>diomano</h1>
         <p class="premise">Zwei Götter, ein Planet. Wessen Volk übersteht die Flutwellen?</p>
         <table id="title-controls"></table>
+        <p class="more">F1 zeigt im Spiel die ganze Steuerung.</p>
         <p class="volume">
           <label for="volume">Lautstärke</label>
           <input id="volume" type="range" min="0" max="100" step="1" value="50" />
@@ -535,7 +670,8 @@
           <button type="button" data-level="1" class="chosen">Normal</button>
           <button type="button" data-level="2">Schwer</button>
         </p>
-        <p class="hint" id="title-hint">Lädt …</p>
+        <button type="button" class="start" id="title-hint" disabled>Lädt …</button>
+        <p class="start-note">oder irgendwo klicken · Eingabetaste</p>
       </div>
     </div>
     <div id="fallback"></div>
