@@ -112,6 +112,44 @@ already skip the cells that cannot move. If the budget tightens again, combat
 and settlements — the two passes whose cost is not per cell — are the next
 place to look.
 
+### Again, 2026-12
+
+The two per-cell passes that paragraph calls the largest, and one of the two
+it points at next. Before and after as alternating runs of the two binaries on
+one machine, median of nine 600-tick runs — the machine drifts by several
+percent between runs, so nothing here is compared against the table above:
+
+| pass | before | after |
+|---|---:|---:|
+| 3 water transfer | 0.1915 | 0.1020 |
+| 6 granular movement | 0.2155 | 0.0925 |
+| 10 settlements | 0.1552 | 0.0516 |
+| **simulation total** | **0.7654** | **0.4548** |
+
+**3.8% of the 12 ms budget.** Every fixture hash unchanged: `just verify`, the
+ten-match corpus, `just verify-cross`.
+
+- **Water asks once whether a cell is level.** The flow is a quarter of the
+  drop, rounded down, so a cell less than four units above its lowest neighbour
+  sends nothing in any direction — and having sent nothing, has changed nothing
+  the next direction would read. One comparison against the lowest of the four
+  surfaces replaces the four-way loop for the open sea and for every shallow
+  that has all but settled. The lava pass walks past rows with no lava in them.
+- **Sand at rest is one test.** The same argument with the angle of repose: a
+  grain moves only when a neighbour sits a whole quarter past the angle below
+  it, and slumping leaves slopes lying *exactly at* the angle — where each of
+  the four comparisons was a branch nothing could predict. The profile showed
+  the pass was mispredictions and little else. The angle comes from a table
+  (`REPOSE`) in which no other material can reach it, so "not granular" and "at
+  rest" are the same comparison.
+- **Founding walks past rows with no plateau its size.** `found_new_settlements`
+  swept the planet four times, once per footprint; founding does not change
+  `plateau`, so the largest per row is worked out once.
+
+What is left is spread evenly: no pass is over a quarter of the total, and the
+next cut would have to be a different kind of thing — a dirty region rather
+than a cheaper cell.
+
 Failure mode 7 in §13 is simulation budget creep: each new field is another
 pass over 24k cells at 30 Hz. `just perf` is the instrument; run it before
 adding a field, not after.
