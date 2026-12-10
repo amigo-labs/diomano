@@ -1414,31 +1414,52 @@ fn chunk_content_hash(w: &World, chunk: usize) -> u64 {
     let (gx, gy, n) = (gx as i32, gy as i32, N as i32);
     let x0 = (gx - 2).max(-1);
     let x1 = (gx + CHUNK as i32 + 1).min(n);
-    let mut h = MIX_SEED;
+    // Everything the vertex buffers carry has to be in here, or the chunk is not
+    // re-meshed when it changes and the attribute silently goes stale. Lava is
+    // the one that matters: it is a fluid that moves every tick, so a lava front
+    // over unchanged ground would otherwise never reach the GPU and a volcano
+    // would look like nothing happened.
+    //
+    // Two words per cell, each field in its own bit range, rather than ten FNV
+    // byte steps — and folded into `LANES` running hashes side by side rather
+    // than one. A single hash is a chain in which every multiply waits for the
+    // one before it, some 72,000 links a tick across the 96 chunks, and that
+    // wait was a fifth of the meshing whether or not anything was re-meshed.
+    // Lanes do not wait for each other. The sixteen-bit second words of four
+    // cells share one word and one lane of their own.
+    let mut lane = LANE_SEEDS;
+    let mut tail = MIX_SEED;
+    let first = |c: usize| {
+        u64::from(w.height[c] as u16)
+            | u64::from(w.water[c] as u16) << 16
+            | u64::from(w.material[c]) << 32
+            | u64::from(w.vegetation[c]) << 40
+            | u64::from(w.influence[c] as u8) << 48
+            | u64::from(w.lava[c]) << 56
+    };
+    let second = |c: usize| u64::from(w.fertility[c]) | u64::from(w.sediment[c]) << 8;
     for y in (gy - 2).max(-1)..=(gy + CHUNK as i32 + 1).min(n) {
-        // A row of the chunk plus its apron is contiguous in storage.
-        for c in idx_i(face, x0, y)..=idx_i(face, x1, y) {
-            // Everything the vertex buffers carry has to be in here, or the chunk
-            // is not re-meshed when it changes and the attribute silently goes
-            // stale. Lava is the one that matters: it is a fluid that moves every
-            // tick, so a lava front over unchanged ground would otherwise never
-            // reach the GPU and a volcano would look like nothing happened.
-            //
-            // Two words per cell, each field in its own bit range, rather than
-            // ten FNV byte steps: this ran over 31,000 cells a tick and the
-            // dependent multiply chain was a measurable share of the meshing.
-            let a = u64::from(w.height[c] as u16)
-                | u64::from(w.water[c] as u16) << 16
-                | u64::from(w.material[c]) << 32
-                | u64::from(w.vegetation[c]) << 40
-                | u64::from(w.influence[c] as u8) << 48
-                | u64::from(w.lava[c]) << 56;
-            let b = u64::from(w.fertility[c]) | u64::from(w.sediment[c]) << 8;
-            h = mix(mix(h, a), b);
+        // A row of the chunk plus its apron is contiguous in storage. A cell's
+        // lane is its position in the row, so it is the same lane every tick.
+        let (mut c, end) = (idx_i(face, x0, y), idx_i(face, x1, y) + 1);
+        while c + LANES <= end {
+            let mut packed = 0u64;
+            for (l, h) in lane.iter_mut().enumerate() {
+                *h = mix(*h, first(c + l));
+                packed |= second(c + l) << (l * 16);
+            }
+            tail = mix(tail, packed);
+            c += LANES;
         }
+        let mut packed = 0u64;
+        for (l, c) in (c..end).enumerate() {
+            lane[l] = mix(lane[l], first(c));
+            packed |= second(c) << (l * 16);
+        }
+        tail = mix(tail, packed);
     }
     // Never let a zero hash mean "unchanged" for a never-built chunk.
-    h | 1
+    join_lanes(tail, lane) | 1
 }
 
 /// Fingerprint of the inputs of [`Mesh::smooth_heights`]: every cell's height,
@@ -1446,27 +1467,53 @@ fn chunk_content_hash(w: &World, chunk: usize) -> u64 {
 /// makes "equal fingerprint, equal output" exact regardless of when the host
 /// last refreshed them.
 fn smooth_input_hash(w: &World) -> u64 {
-    let mut h = MIX_SEED ^ 0x5EED;
-    for c in (0..CELLS).step_by(4) {
-        let word = u64::from(w.height[c] as u16)
-            | u64::from(w.height[c + 1] as u16) << 16
-            | u64::from(w.height[c + 2] as u16) << 32
-            | u64::from(w.height[c + 3] as u16) << 48;
-        h = mix(h, word);
+    let mut lane = LANE_SEEDS;
+    for (i, quad) in w.height.chunks_exact(4).enumerate() {
+        let word = u64::from(quad[0] as u16)
+            | u64::from(quad[1] as u16) << 16
+            | u64::from(quad[2] as u16) << 32
+            | u64::from(quad[3] as u16) << 48;
+        lane[i % LANES] = mix(lane[i % LANES], word);
     }
-    for c in (0..CELLS).step_by(8) {
+    let heights = join_lanes(MIX_SEED ^ 0x5EED, lane);
+    let mut lane = LANE_SEEDS;
+    for (i, eight) in w.material.chunks_exact(8).enumerate() {
         let mut word = 0u64;
-        for k in 0..8 {
-            word |= u64::from(w.material[c + k]) << (k * 8);
+        for (k, &m) in eight.iter().enumerate() {
+            word |= u64::from(m) << (k * 8);
         }
-        h = mix(h, word);
+        lane[i % LANES] = mix(lane[i % LANES], word);
     }
     // Never let a zero fingerprint mean "unchanged" against the never-run value.
-    h | 1
+    join_lanes(heights, lane) | 1
 }
 const _: () = assert!(CELLS.is_multiple_of(8), "smooth_input_hash packs cells eight at a time");
 
 const MIX_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+/// How many hashes [`chunk_content_hash`] and [`smooth_input_hash`] run side by
+/// side. Four sixteen-bit fields fill a word, which is what fixes it.
+const LANES: usize = 4;
+
+/// Distinct starting states, so that two lanes fed the same words still differ.
+const LANE_SEEDS: [u64; LANES] = [
+    MIX_SEED,
+    MIX_SEED ^ 0x243F_6A88_85A3_08D3,
+    MIX_SEED ^ 0x1319_8A2E_0370_7344,
+    MIX_SEED ^ 0xA409_3822_299F_31D0,
+];
+
+/// Fold the lanes into `h`. Each step is a bijection on the running state for
+/// a fixed word and on the word for a fixed state, so a change in any one lane
+/// changes the result — which is how a change to any single word still does.
+const fn join_lanes(mut h: u64, lane: [u64; LANES]) -> u64 {
+    let mut l = 0;
+    while l < LANES {
+        h = mix(h, lane[l]);
+        l += 1;
+    }
+    h
+}
 
 /// Fold one word into a running hash: xor, then the splitmix64 finaliser.
 ///
