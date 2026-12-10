@@ -531,8 +531,8 @@ fn fold_mesh(mut h: u64, mesh: &Mesh) -> u64 {
         &mesh.dirty[..],
     ];
     for b in bytes {
-        for quad in b.chunks_exact(4) {
-            word(u64::from(u32::from_le_bytes([quad[0], quad[1], quad[2], quad[3]])));
+        for quad in b.as_chunks::<4>().0 {
+            word(u64::from(u32::from_le_bytes(*quad)));
         }
     }
     word(u64::from(mesh.remeshed));

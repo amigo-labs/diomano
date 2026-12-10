@@ -1520,7 +1520,7 @@ fn chunk_content_hash(w: &World, chunk: usize) -> u64 {
 /// last refreshed them.
 fn smooth_input_hash(w: &World) -> u64 {
     let mut lane = LANE_SEEDS;
-    for (i, quad) in w.height.chunks_exact(4).enumerate() {
+    for (i, quad) in w.height.as_chunks::<4>().0.iter().enumerate() {
         let word = u64::from(quad[0] as u16)
             | u64::from(quad[1] as u16) << 16
             | u64::from(quad[2] as u16) << 32
@@ -1529,7 +1529,7 @@ fn smooth_input_hash(w: &World) -> u64 {
     }
     let heights = join_lanes(MIX_SEED ^ 0x5EED, lane);
     let mut lane = LANE_SEEDS;
-    for (i, eight) in w.material.chunks_exact(8).enumerate() {
+    for (i, eight) in w.material.as_chunks::<8>().0.iter().enumerate() {
         let mut word = 0u64;
         for (k, &m) in eight.iter().enumerate() {
             word |= u64::from(m) << (k * 8);
