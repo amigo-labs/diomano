@@ -258,6 +258,14 @@ pub struct Mesh {
     /// the same `f32` expressions `corner_height` used to build inline are what
     /// is stored, so the sampled height is bit-identical to the untabulated one.
     warp_xy: [f32; CORNER_SLOTS * 2],
+    /// [`corner_direction`], tabulated for every corner of every face.
+    ///
+    /// The same argument as `warp_xy`, one function over: a pure function of
+    /// `(face, gx, gy)` — two tangent series, a division each and an inverse
+    /// square root — evaluated for all 361 slots of every chunk rebuilt. 304 KB
+    /// holds the `f32`s the function returns, so every position built from
+    /// them is the bit pattern it was.
+    dir_xyz: [f32; CORNER_SLOTS * 3],
     /// Fingerprint of everything `smooth_heights` reads — `height` on every
     /// cell including the ghost ring, `material` on the live cells — as of the
     /// last time it ran. Equal fingerprint, equal output, so the three Laplacian
@@ -310,6 +318,7 @@ impl Mesh {
             scratch_box: [0; BOX_TABLES * BOX_SIDE * BOX_SIDE],
             chunk_hash: [0; CHUNKS],
             warp_xy: [0.0; CORNER_SLOTS * 2],
+            dir_xyz: [0.0; CORNER_SLOTS * 3],
             smooth_input_hash: 0,
             smooth_runs: 0,
             tables_built: 0,
@@ -357,6 +366,8 @@ impl Mesh {
                     let (dx, dy) = lattice_warp(face, gx, gy);
                     self.warp_xy[k] = gx as f32 + dx * fade;
                     self.warp_xy[k + 1] = gy as f32 + dy * fade;
+                    let d = corner_slot(face, gx, gy) * 3;
+                    self.dir_xyz[d..d + 3].copy_from_slice(&corner_direction(face, gx, gy));
                 }
             }
         }
@@ -526,7 +537,8 @@ impl Mesh {
                 let gx = (cgx as i32 + gi as i32 - 1).clamp(0, N as i32);
                 let gy = (cgy as i32 + gj as i32 - 1).clamp(0, N as i32);
                 let terrain = self.corner_height_tiled(face, gx, gy, cgx, cgy);
-                let dir = corner_direction(face, gx, gy);
+                let d = corner_slot(face, gx, gy) * 3;
+                let dir = [self.dir_xyz[d], self.dir_xyz[d + 1], self.dir_xyz[d + 2]];
                 let r = BASE_RADIUS + terrain * HEIGHT_TO_RADIUS;
                 let slot = gj * VERTS_PER_EDGE + gi;
                 self.scratch_heights[slot] = terrain;
@@ -1279,7 +1291,19 @@ fn corner_material_weights(w: &World, face: usize, gx: i32, gy: i32) -> [u8; 4] 
 ///
 /// All three faces that meet there produce the same set, so all three compute
 /// the same vertex height and the corner does not split.
+#[inline]
 fn cube_corner_cells(face: usize, gx: i32, gy: i32) -> Option<[usize; 3]> {
+    let n = N as i32;
+    // Asked of every corner the mesher touches and true of eight on the planet:
+    // the refusal is inlined and the seam walk below stays out of line.
+    if (gx != 0 && gx != n) || (gy != 0 && gy != n) {
+        return None;
+    }
+    cube_corner_cells_at(face, gx, gy)
+}
+
+#[inline(never)]
+fn cube_corner_cells_at(face: usize, gx: i32, gy: i32) -> Option<[usize; 3]> {
     let n = N as i32;
     let (cx, cy) = match (gx, gy) {
         (0, 0) => (0, 0),
@@ -2134,6 +2158,14 @@ mod tests {
                     let (dx, dy) = lattice_warp(face, gx, gy);
                     assert_eq!(m.warp_xy[k].to_bits(), (gx as f32 + dx * fade).to_bits());
                     assert_eq!(m.warp_xy[k + 1].to_bits(), (gy as f32 + dy * fade).to_bits());
+                    let d = corner_slot(face, gx, gy) * 3;
+                    assert_eq!(
+                        m.dir_xyz[d..d + 3]
+                            .iter()
+                            .map(|v| v.to_bits())
+                            .collect::<alloc::vec::Vec<_>>(),
+                        corner_direction(face, gx, gy).map(f32::to_bits),
+                    );
                     assert_eq!(
                         m.corner_height(face, gx, gy).to_bits(),
                         m.corner_height_direct(face, gx, gy).to_bits(),
