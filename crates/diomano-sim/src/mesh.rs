@@ -244,7 +244,7 @@ pub struct Mesh {
     /// bytes written are too. Cells outside the face are stored as zero; only
     /// corners two or more cells inside the face read the table, and their
     /// blocks never reach that far.
-    scratch_box: [i32; BOX_TABLES * BOX_SIDE * BOX_SIDE],
+    scratch_box: [[i32; BOX_TABLES]; BOX_SIDE * BOX_SIDE],
     /// Content hash per chunk; a chunk is re-meshed only when this changes.
     chunk_hash: [u64; CHUNKS],
     /// The domain warp of [`Mesh::corner_height`], tabulated: the warped dual-grid
@@ -315,7 +315,7 @@ impl Mesh {
             scratch_heights: [0.0; VERTS_PER_CHUNK],
             scratch_dirs: [0.0; VERTS_PER_CHUNK * 3],
             scratch_dual: [0.0; DUAL_TILE * DUAL_TILE],
-            scratch_box: [0; BOX_TABLES * BOX_SIDE * BOX_SIDE],
+            scratch_box: [[0; BOX_TABLES]; BOX_SIDE * BOX_SIDE],
             chunk_hash: [0; CHUNKS],
             warp_xy: [0.0; CORNER_SLOTS * 2],
             dir_xyz: [0.0; CORNER_SLOTS * 3],
@@ -584,12 +584,13 @@ impl Mesh {
                     let (lava, sed) = corner_lava_sediment(w, face, gx, gy);
                     // `(i, j)` is the block's first cell in table coordinates.
                     let (i, j) = (i as usize, j as usize);
-                    let fert = (self.box_sum(0, i, j) / 16) as u8;
+                    let sum = self.box_sums(i, j);
+                    let fert = (sum[0] / 16) as u8;
                     let splat = [
-                        (255 * self.box_sum(1, i, j) / 16) as u8,
-                        (255 * self.box_sum(2, i, j) / 16) as u8,
-                        (255 * self.box_sum(3, i, j) / 16) as u8,
-                        (255 * self.box_sum(4, i, j) / 16) as u8,
+                        (255 * sum[1] / 16) as u8,
+                        (255 * sum[2] / 16) as u8,
+                        (255 * sum[3] / 16) as u8,
+                        (255 * sum[4] / 16) as u8,
                     ];
                     (lava, fert, sed, splat)
                 } else {
@@ -871,7 +872,6 @@ impl Mesh {
 
     /// Fill [`Mesh::scratch_box`] for the chunk whose first corner is `(cgx, cgy)`.
     fn fill_box_tables(&mut self, w: &World, face: usize, cgx: usize, cgy: usize) {
-        let table = BOX_SIDE * BOX_SIDE;
         for ty in 1..BOX_SIDE {
             let y = cgy as i32 - 3 + ty as i32;
             let mut row = [0i32; BOX_TABLES];
@@ -886,19 +886,21 @@ impl Mesh {
                     }
                 }
                 let k = ty * BOX_SIDE + tx;
-                for (t, &r) in row.iter().enumerate() {
-                    self.scratch_box[t * table + k] =
-                        self.scratch_box[t * table + k - BOX_SIDE] + r;
+                let above = self.scratch_box[k - BOX_SIDE];
+                for (t, d) in self.scratch_box[k].iter_mut().enumerate() {
+                    *d = above[t] + row[t];
                 }
             }
         }
     }
 
-    /// The sum of table `t` over the 4 x 4 cells starting at table cell `(i, j)`.
-    fn box_sum(&self, t: usize, i: usize, j: usize) -> i32 {
-        let b = &self.scratch_box[t * BOX_SIDE * BOX_SIDE..];
-        let at = |x: usize, y: usize| b[y * BOX_SIDE + x];
-        at(i + 4, j + 4) - at(i, j + 4) - at(i + 4, j) + at(i, j)
+    /// The sums of all five tables over the 4 x 4 cells starting at table cell
+    /// `(i, j)`: four reads of five numbers, where it was five times four.
+    fn box_sums(&self, i: usize, j: usize) -> [i32; BOX_TABLES] {
+        let b = &self.scratch_box;
+        let (p, q) = (j * BOX_SIDE + i, (j + 4) * BOX_SIDE + i);
+        let (lo, lo4, hi, hi4) = (b[p], b[p + 4], b[q], b[q + 4]);
+        core::array::from_fn(|t| hi4[t] - hi[t] - lo4[t] + lo[t])
     }
 
     /// Fill [`Mesh::scratch_dual`] for the chunk whose first corner is
@@ -2252,14 +2254,14 @@ mod tests {
                     if !block_interior(gx, gy) {
                         continue;
                     }
-                    let fert = (m.box_sum(0, i, j) / 16) as u8;
+                    let sum = m.box_sums(i, j);
+                    let fert = (sum[0] / 16) as u8;
                     assert_eq!(
                         fert,
                         corner_fertility(&w, face, gx, gy),
                         "fertility at {chunk} ({i}, {j})"
                     );
-                    let splat: [u8; 4] =
-                        core::array::from_fn(|t| (255 * m.box_sum(t + 1, i, j) / 16) as u8);
+                    let splat: [u8; 4] = core::array::from_fn(|t| (255 * sum[t + 1] / 16) as u8);
                     assert_eq!(
                         splat,
                         corner_material_weights(&w, face, gx, gy),
