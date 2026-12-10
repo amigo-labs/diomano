@@ -40,7 +40,7 @@
 #![allow(clippy::float_arithmetic, clippy::cast_precision_loss)]
 
 use crate::seams::{DIR_S, DIR_W, GHOST_DST, GHOST_ENTRIES, GHOST_SRC, step};
-use crate::world::{CELLS, N, World, idx, idx_i, neighbour_flat};
+use crate::world::{CELLS, N, S, World, idx, idx_i};
 
 /// Cells per chunk edge (§7.1 `[START]` 16x16).
 pub const CHUNK: usize = 16;
@@ -244,7 +244,7 @@ pub struct Mesh {
     /// bytes written are too. Cells outside the face are stored as zero; only
     /// corners two or more cells inside the face read the table, and their
     /// blocks never reach that far.
-    scratch_box: [i32; BOX_TABLES * BOX_SIDE * BOX_SIDE],
+    scratch_box: [[i32; BOX_TABLES]; BOX_SIDE * BOX_SIDE],
     /// Content hash per chunk; a chunk is re-meshed only when this changes.
     chunk_hash: [u64; CHUNKS],
     /// The domain warp of [`Mesh::corner_height`], tabulated: the warped dual-grid
@@ -258,6 +258,14 @@ pub struct Mesh {
     /// the same `f32` expressions `corner_height` used to build inline are what
     /// is stored, so the sampled height is bit-identical to the untabulated one.
     warp_xy: [f32; CORNER_SLOTS * 2],
+    /// [`corner_direction`], tabulated for every corner of every face.
+    ///
+    /// The same argument as `warp_xy`, one function over: a pure function of
+    /// `(face, gx, gy)` — two tangent series, a division each and an inverse
+    /// square root — evaluated for all 361 slots of every chunk rebuilt. 304 KB
+    /// holds the `f32`s the function returns, so every position built from
+    /// them is the bit pattern it was.
+    dir_xyz: [f32; CORNER_SLOTS * 3],
     /// Fingerprint of everything `smooth_heights` reads — `height` on every
     /// cell including the ghost ring, `material` on the live cells — as of the
     /// last time it ran. Equal fingerprint, equal output, so the three Laplacian
@@ -307,9 +315,10 @@ impl Mesh {
             scratch_heights: [0.0; VERTS_PER_CHUNK],
             scratch_dirs: [0.0; VERTS_PER_CHUNK * 3],
             scratch_dual: [0.0; DUAL_TILE * DUAL_TILE],
-            scratch_box: [0; BOX_TABLES * BOX_SIDE * BOX_SIDE],
+            scratch_box: [[0; BOX_TABLES]; BOX_SIDE * BOX_SIDE],
             chunk_hash: [0; CHUNKS],
             warp_xy: [0.0; CORNER_SLOTS * 2],
+            dir_xyz: [0.0; CORNER_SLOTS * 3],
             smooth_input_hash: 0,
             smooth_runs: 0,
             tables_built: 0,
@@ -357,6 +366,8 @@ impl Mesh {
                     let (dx, dy) = lattice_warp(face, gx, gy);
                     self.warp_xy[k] = gx as f32 + dx * fade;
                     self.warp_xy[k + 1] = gy as f32 + dy * fade;
+                    let d = corner_slot(face, gx, gy) * 3;
+                    self.dir_xyz[d..d + 3].copy_from_slice(&corner_direction(face, gx, gy));
                 }
             }
         }
@@ -466,25 +477,36 @@ impl Mesh {
         // the assertion below pins.
         const _: () =
             assert!(SMOOTH_PASSES.len() % 2 == 1, "an even pass count ends in smooth_pass1");
+        //
+        // Widening the heights into the idle buffer first makes the first pass
+        // the same loop as the others, reading rows rather than indexing the
+        // field through a closure that asked which pass it was on every tap.
+        for (d, &h) in self.smooth_pass1.iter_mut().zip(w.height.iter()) {
+            *d = i32::from(h) * 256;
+        }
         for (pass, &strength) in SMOOTH_PASSES.iter().enumerate() {
             let (dst, src) = if pass % 2 == 0 {
                 (&mut self.smooth, &self.smooth_pass1)
             } else {
                 (&mut self.smooth_pass1, &self.smooth)
             };
-            let read = |c: usize| if pass == 0 { i32::from(w.height[c]) * 256 } else { src[c] };
+            let weight = SMOOTH_WEIGHT.map(|k| k * strength / 256);
             for face in 0..6usize {
                 for y in 0..N {
-                    for x in 0..N {
-                        let c = idx(face, x, y);
-                        let h = read(c);
-                        let mut sum = 0i32;
-                        for dir in 0..4usize {
-                            sum += read(neighbour_flat(c, dir));
-                        }
-                        let mean = sum / 4;
-                        let k = SMOOTH_WEIGHT[(w.material[c] as usize).min(4)] * strength / 256;
-                        dst[c] = h + (mean - h) * k / 256;
+                    // A live row and its four neighbours, ghosts included, are
+                    // five runs of `N` in the face's padded block.
+                    let c = idx(face, 0, y);
+                    let here = &src[c..c + N];
+                    let west = &src[c - 1..c - 1 + N];
+                    let east = &src[c + 1..c + 1 + N];
+                    let south = &src[c - S..c - S + N];
+                    let north = &src[c + S..c + S + N];
+                    let material = &w.material[c..c + N];
+                    for (x, d) in dst[c..c + N].iter_mut().enumerate() {
+                        let h = here[x];
+                        let mean = (north[x] + east[x] + south[x] + west[x]) / 4;
+                        let k = weight[(material[x] as usize).min(4)];
+                        *d = h + (mean - h) * k / 256;
                     }
                 }
             }
@@ -526,7 +548,8 @@ impl Mesh {
                 let gx = (cgx as i32 + gi as i32 - 1).clamp(0, N as i32);
                 let gy = (cgy as i32 + gj as i32 - 1).clamp(0, N as i32);
                 let terrain = self.corner_height_tiled(face, gx, gy, cgx, cgy);
-                let dir = corner_direction(face, gx, gy);
+                let d = corner_slot(face, gx, gy) * 3;
+                let dir = [self.dir_xyz[d], self.dir_xyz[d + 1], self.dir_xyz[d + 2]];
                 let r = BASE_RADIUS + terrain * HEIGHT_TO_RADIUS;
                 let slot = gj * VERTS_PER_EDGE + gi;
                 self.scratch_heights[slot] = terrain;
@@ -561,12 +584,13 @@ impl Mesh {
                     let (lava, sed) = corner_lava_sediment(w, face, gx, gy);
                     // `(i, j)` is the block's first cell in table coordinates.
                     let (i, j) = (i as usize, j as usize);
-                    let fert = (self.box_sum(0, i, j) / 16) as u8;
+                    let sum = self.box_sums(i, j);
+                    let fert = (sum[0] / 16) as u8;
                     let splat = [
-                        (255 * self.box_sum(1, i, j) / 16) as u8,
-                        (255 * self.box_sum(2, i, j) / 16) as u8,
-                        (255 * self.box_sum(3, i, j) / 16) as u8,
-                        (255 * self.box_sum(4, i, j) / 16) as u8,
+                        (255 * sum[1] / 16) as u8,
+                        (255 * sum[2] / 16) as u8,
+                        (255 * sum[3] / 16) as u8,
+                        (255 * sum[4] / 16) as u8,
                     ];
                     (lava, fert, sed, splat)
                 } else {
@@ -848,7 +872,6 @@ impl Mesh {
 
     /// Fill [`Mesh::scratch_box`] for the chunk whose first corner is `(cgx, cgy)`.
     fn fill_box_tables(&mut self, w: &World, face: usize, cgx: usize, cgy: usize) {
-        let table = BOX_SIDE * BOX_SIDE;
         for ty in 1..BOX_SIDE {
             let y = cgy as i32 - 3 + ty as i32;
             let mut row = [0i32; BOX_TABLES];
@@ -863,19 +886,21 @@ impl Mesh {
                     }
                 }
                 let k = ty * BOX_SIDE + tx;
-                for (t, &r) in row.iter().enumerate() {
-                    self.scratch_box[t * table + k] =
-                        self.scratch_box[t * table + k - BOX_SIDE] + r;
+                let above = self.scratch_box[k - BOX_SIDE];
+                for (t, d) in self.scratch_box[k].iter_mut().enumerate() {
+                    *d = above[t] + row[t];
                 }
             }
         }
     }
 
-    /// The sum of table `t` over the 4 x 4 cells starting at table cell `(i, j)`.
-    fn box_sum(&self, t: usize, i: usize, j: usize) -> i32 {
-        let b = &self.scratch_box[t * BOX_SIDE * BOX_SIDE..];
-        let at = |x: usize, y: usize| b[y * BOX_SIDE + x];
-        at(i + 4, j + 4) - at(i, j + 4) - at(i + 4, j) + at(i, j)
+    /// The sums of all five tables over the 4 x 4 cells starting at table cell
+    /// `(i, j)`: four reads of five numbers, where it was five times four.
+    fn box_sums(&self, i: usize, j: usize) -> [i32; BOX_TABLES] {
+        let b = &self.scratch_box;
+        let (p, q) = (j * BOX_SIDE + i, (j + 4) * BOX_SIDE + i);
+        let (lo, lo4, hi, hi4) = (b[p], b[p + 4], b[q], b[q + 4]);
+        core::array::from_fn(|t| hi4[t] - hi[t] - lo4[t] + lo[t])
     }
 
     /// Fill [`Mesh::scratch_dual`] for the chunk whose first corner is
@@ -887,11 +912,19 @@ impl Mesh {
             if !(0..=N as i32).contains(&gy) {
                 continue;
             }
-            for tx in 0..DUAL_TILE {
-                let gx = ox + tx as i32;
-                if (0..=N as i32).contains(&gx) {
-                    self.scratch_dual[ty * DUAL_TILE + tx] = self.dual_height(face, gx, gy);
-                }
+            // The corners of this row that exist, and the two rows of cells
+            // they average: `dual_height`'s four taps, without working out
+            // four flat indices per corner.
+            let tx0 = (-ox).max(0) as usize;
+            let tx1 = ((N as i32 - ox) as usize).min(DUAL_TILE - 1);
+            let len = tx1 - tx0 + 2;
+            let below = idx_i(face, ox + tx0 as i32 - 1, gy - 1);
+            let below = &self.smooth[below..below + len];
+            let above = idx_i(face, ox + tx0 as i32 - 1, gy);
+            let above = &self.smooth[above..above + len];
+            let out = &mut self.scratch_dual[ty * DUAL_TILE + tx0..=ty * DUAL_TILE + tx1];
+            for (k, d) in out.iter_mut().enumerate() {
+                *d = dual_mean(below[k], below[k + 1], above[k], above[k + 1]);
             }
         }
     }
@@ -918,7 +951,7 @@ impl Mesh {
         let b = self.smooth[idx_i(face, gx, gy - 1)];
         let c = self.smooth[idx_i(face, gx - 1, gy)];
         let d = self.smooth[idx_i(face, gx, gy)];
-        ((a + b + c + d) / 4) as f32 / 256.0
+        dual_mean(a, b, c, d)
     }
 
     /// [`bilinear_dual`] over the untiled grid, for the tests that pin the table.
@@ -1007,6 +1040,13 @@ const WARP_CELLS: f32 = 0.85;
 /// It also keeps the warped sampling inside the one-deep ghost ring, which is
 /// all `idx_i` can address.
 const WARP_FADE_CELLS: f32 = 3.0;
+
+/// One dual-grid height from its four cells of `smooth`. The only place the
+/// expression is written, so the tile and the direct read cannot differ.
+#[inline]
+fn dual_mean(a: i32, b: i32, c: i32, d: i32) -> f32 {
+    ((a + b + c + d) / 4) as f32 / 256.0
+}
 
 /// The warp's spatial period, in cells. Long enough to read as a bend in the
 /// coast rather than as noise on it, and long enough to carry the amplitude
@@ -1279,7 +1319,19 @@ fn corner_material_weights(w: &World, face: usize, gx: i32, gy: i32) -> [u8; 4] 
 ///
 /// All three faces that meet there produce the same set, so all three compute
 /// the same vertex height and the corner does not split.
+#[inline]
 fn cube_corner_cells(face: usize, gx: i32, gy: i32) -> Option<[usize; 3]> {
+    let n = N as i32;
+    // Asked of every corner the mesher touches and true of eight on the planet:
+    // the refusal is inlined and the seam walk below stays out of line.
+    if (gx != 0 && gx != n) || (gy != 0 && gy != n) {
+        return None;
+    }
+    cube_corner_cells_at(face, gx, gy)
+}
+
+#[inline(never)]
+fn cube_corner_cells_at(face: usize, gx: i32, gy: i32) -> Option<[usize; 3]> {
     let n = N as i32;
     let (cx, cy) = match (gx, gy) {
         (0, 0) => (0, 0),
@@ -1414,31 +1466,52 @@ fn chunk_content_hash(w: &World, chunk: usize) -> u64 {
     let (gx, gy, n) = (gx as i32, gy as i32, N as i32);
     let x0 = (gx - 2).max(-1);
     let x1 = (gx + CHUNK as i32 + 1).min(n);
-    let mut h = MIX_SEED;
+    // Everything the vertex buffers carry has to be in here, or the chunk is not
+    // re-meshed when it changes and the attribute silently goes stale. Lava is
+    // the one that matters: it is a fluid that moves every tick, so a lava front
+    // over unchanged ground would otherwise never reach the GPU and a volcano
+    // would look like nothing happened.
+    //
+    // Two words per cell, each field in its own bit range, rather than ten FNV
+    // byte steps — and folded into `LANES` running hashes side by side rather
+    // than one. A single hash is a chain in which every multiply waits for the
+    // one before it, some 72,000 links a tick across the 96 chunks, and that
+    // wait was a fifth of the meshing whether or not anything was re-meshed.
+    // Lanes do not wait for each other. The sixteen-bit second words of four
+    // cells share one word and one lane of their own.
+    let mut lane = LANE_SEEDS;
+    let mut tail = MIX_SEED;
+    let first = |c: usize| {
+        u64::from(w.height[c] as u16)
+            | u64::from(w.water[c] as u16) << 16
+            | u64::from(w.material[c]) << 32
+            | u64::from(w.vegetation[c]) << 40
+            | u64::from(w.influence[c] as u8) << 48
+            | u64::from(w.lava[c]) << 56
+    };
+    let second = |c: usize| u64::from(w.fertility[c]) | u64::from(w.sediment[c]) << 8;
     for y in (gy - 2).max(-1)..=(gy + CHUNK as i32 + 1).min(n) {
-        // A row of the chunk plus its apron is contiguous in storage.
-        for c in idx_i(face, x0, y)..=idx_i(face, x1, y) {
-            // Everything the vertex buffers carry has to be in here, or the chunk
-            // is not re-meshed when it changes and the attribute silently goes
-            // stale. Lava is the one that matters: it is a fluid that moves every
-            // tick, so a lava front over unchanged ground would otherwise never
-            // reach the GPU and a volcano would look like nothing happened.
-            //
-            // Two words per cell, each field in its own bit range, rather than
-            // ten FNV byte steps: this ran over 31,000 cells a tick and the
-            // dependent multiply chain was a measurable share of the meshing.
-            let a = u64::from(w.height[c] as u16)
-                | u64::from(w.water[c] as u16) << 16
-                | u64::from(w.material[c]) << 32
-                | u64::from(w.vegetation[c]) << 40
-                | u64::from(w.influence[c] as u8) << 48
-                | u64::from(w.lava[c]) << 56;
-            let b = u64::from(w.fertility[c]) | u64::from(w.sediment[c]) << 8;
-            h = mix(mix(h, a), b);
+        // A row of the chunk plus its apron is contiguous in storage. A cell's
+        // lane is its position in the row, so it is the same lane every tick.
+        let (mut c, end) = (idx_i(face, x0, y), idx_i(face, x1, y) + 1);
+        while c + LANES <= end {
+            let mut packed = 0u64;
+            for (l, h) in lane.iter_mut().enumerate() {
+                *h = mix(*h, first(c + l));
+                packed |= second(c + l) << (l * 16);
+            }
+            tail = mix(tail, packed);
+            c += LANES;
         }
+        let mut packed = 0u64;
+        for (l, c) in (c..end).enumerate() {
+            lane[l] = mix(lane[l], first(c));
+            packed |= second(c) << (l * 16);
+        }
+        tail = mix(tail, packed);
     }
     // Never let a zero hash mean "unchanged" for a never-built chunk.
-    h | 1
+    join_lanes(tail, lane) | 1
 }
 
 /// Fingerprint of the inputs of [`Mesh::smooth_heights`]: every cell's height,
@@ -1446,27 +1519,53 @@ fn chunk_content_hash(w: &World, chunk: usize) -> u64 {
 /// makes "equal fingerprint, equal output" exact regardless of when the host
 /// last refreshed them.
 fn smooth_input_hash(w: &World) -> u64 {
-    let mut h = MIX_SEED ^ 0x5EED;
-    for c in (0..CELLS).step_by(4) {
-        let word = u64::from(w.height[c] as u16)
-            | u64::from(w.height[c + 1] as u16) << 16
-            | u64::from(w.height[c + 2] as u16) << 32
-            | u64::from(w.height[c + 3] as u16) << 48;
-        h = mix(h, word);
+    let mut lane = LANE_SEEDS;
+    for (i, quad) in w.height.as_chunks::<4>().0.iter().enumerate() {
+        let word = u64::from(quad[0] as u16)
+            | u64::from(quad[1] as u16) << 16
+            | u64::from(quad[2] as u16) << 32
+            | u64::from(quad[3] as u16) << 48;
+        lane[i % LANES] = mix(lane[i % LANES], word);
     }
-    for c in (0..CELLS).step_by(8) {
+    let heights = join_lanes(MIX_SEED ^ 0x5EED, lane);
+    let mut lane = LANE_SEEDS;
+    for (i, eight) in w.material.as_chunks::<8>().0.iter().enumerate() {
         let mut word = 0u64;
-        for k in 0..8 {
-            word |= u64::from(w.material[c + k]) << (k * 8);
+        for (k, &m) in eight.iter().enumerate() {
+            word |= u64::from(m) << (k * 8);
         }
-        h = mix(h, word);
+        lane[i % LANES] = mix(lane[i % LANES], word);
     }
     // Never let a zero fingerprint mean "unchanged" against the never-run value.
-    h | 1
+    join_lanes(heights, lane) | 1
 }
 const _: () = assert!(CELLS.is_multiple_of(8), "smooth_input_hash packs cells eight at a time");
 
 const MIX_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
+/// How many hashes [`chunk_content_hash`] and [`smooth_input_hash`] run side by
+/// side. Four sixteen-bit fields fill a word, which is what fixes it.
+const LANES: usize = 4;
+
+/// Distinct starting states, so that two lanes fed the same words still differ.
+const LANE_SEEDS: [u64; LANES] = [
+    MIX_SEED,
+    MIX_SEED ^ 0x243F_6A88_85A3_08D3,
+    MIX_SEED ^ 0x1319_8A2E_0370_7344,
+    MIX_SEED ^ 0xA409_3822_299F_31D0,
+];
+
+/// Fold the lanes into `h`. Each step is a bijection on the running state for
+/// a fixed word and on the word for a fixed state, so a change in any one lane
+/// changes the result — which is how a change to any single word still does.
+const fn join_lanes(mut h: u64, lane: [u64; LANES]) -> u64 {
+    let mut l = 0;
+    while l < LANES {
+        h = mix(h, lane[l]);
+        l += 1;
+    }
+    h
+}
 
 /// Fold one word into a running hash: xor, then the splitmix64 finaliser.
 ///
@@ -2087,6 +2186,14 @@ mod tests {
                     let (dx, dy) = lattice_warp(face, gx, gy);
                     assert_eq!(m.warp_xy[k].to_bits(), (gx as f32 + dx * fade).to_bits());
                     assert_eq!(m.warp_xy[k + 1].to_bits(), (gy as f32 + dy * fade).to_bits());
+                    let d = corner_slot(face, gx, gy) * 3;
+                    assert_eq!(
+                        m.dir_xyz[d..d + 3]
+                            .iter()
+                            .map(|v| v.to_bits())
+                            .collect::<alloc::vec::Vec<_>>(),
+                        corner_direction(face, gx, gy).map(f32::to_bits),
+                    );
                     assert_eq!(
                         m.corner_height(face, gx, gy).to_bits(),
                         m.corner_height_direct(face, gx, gy).to_bits(),
@@ -2147,14 +2254,14 @@ mod tests {
                     if !block_interior(gx, gy) {
                         continue;
                     }
-                    let fert = (m.box_sum(0, i, j) / 16) as u8;
+                    let sum = m.box_sums(i, j);
+                    let fert = (sum[0] / 16) as u8;
                     assert_eq!(
                         fert,
                         corner_fertility(&w, face, gx, gy),
                         "fertility at {chunk} ({i}, {j})"
                     );
-                    let splat: [u8; 4] =
-                        core::array::from_fn(|t| (255 * m.box_sum(t + 1, i, j) / 16) as u8);
+                    let splat: [u8; 4] = core::array::from_fn(|t| (255 * sum[t + 1] / 16) as u8);
                     assert_eq!(
                         splat,
                         corner_material_weights(&w, face, gx, gy),

@@ -371,6 +371,9 @@ fn cmd_perf(o: &Opts) -> Result<(), String> {
     let mut extra_hash = 0u128;
     let mut extra_mesh = 0u128;
     let mut chunks_remeshed = 0u64;
+    // Every byte the mesher hands the renderer, folded after every update: a
+    // meshing change that claims to move no vertex prints the same number.
+    let mut mesh_print = 0xcbf2_9ce4_8422_2325u64;
 
     // Warm up, so the first tick's page faults are not charged to pass 1.
     for _ in 0..30 {
@@ -434,6 +437,7 @@ fn cmd_perf(o: &Opts) -> Result<(), String> {
         let t = Instant::now();
         chunks_remeshed += u64::from(mesh.update(&w));
         extra_mesh += t.elapsed().as_nanos();
+        mesh_print = fold_mesh(mesh_print, &mesh);
     }
     let wall = wall.elapsed();
 
@@ -487,6 +491,7 @@ fn cmd_perf(o: &Opts) -> Result<(), String> {
         mesh.smooth_runs.saturating_sub(smooth_runs_before)
     );
     println!("{:<28} {:>10.4}", "wall clock per tick", wall.as_nanos() as f64 / 1e6 / f);
+    println!("{:<28} {mesh_print:#018x}", "mesh fingerprint");
 
     // §4.1: 33.3 ms per frame at 30 Hz, split 12 ms simulation / 21 ms render.
     const SIM_BUDGET_MS: f64 = 12.0;
@@ -506,6 +511,32 @@ fn cmd_perf(o: &Opts) -> Result<(), String> {
          machine. A number measured here is an upper bound, not the budget."
     );
     Ok(())
+}
+
+/// Fold every vertex buffer and per-chunk flag of `mesh` into `h`.
+///
+/// Word-wise rather than byte-wise so that it stays a small share of the
+/// harness's wall clock; it is outside every timed span either way.
+fn fold_mesh(mut h: u64, mesh: &Mesh) -> u64 {
+    let mut word = |v: u64| h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3).rotate_left(23);
+    for f in mesh.positions.iter().chain(&mesh.normals).chain(&mesh.water_positions) {
+        word(u64::from(f.to_bits()));
+    }
+    let bytes = [
+        &mesh.attribs[..],
+        &mesh.attribs2[..],
+        &mesh.attribs3[..],
+        &mesh.water_attribs[..],
+        &mesh.water_present[..],
+        &mesh.dirty[..],
+    ];
+    for b in bytes {
+        for quad in b.as_chunks::<4>().0 {
+            word(u64::from(u32::from_le_bytes(*quad)));
+        }
+    }
+    word(u64::from(mesh.remeshed));
+    h
 }
 
 // ---------------------------------------------------------------------------

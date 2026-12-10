@@ -1054,6 +1054,33 @@ The engines at https://wrong.systems, tried against this project's models:
       `docs/ASSETS.md` has the whole list of what was looked at
 - [ ] **Not measured on the §7.6 floor**, like every tier-2 feature
 
+### 30. Performance again: the hash chain, the level sea, sand at rest ✅
+
+Nine measured cuts, one commit each, none moving a fixture hash (`just verify`,
+the corpus, `just verify-cross`, `just verify-boot`) or a byte of any mesh
+buffer. Before and after are alternating runs of the two binaries on one
+machine, median of nine:
+
+- [x] **Simulation 0.77 → 0.45 ms/tick**, 3.8% of the budget. Water and sand
+      each ask once whether a cell can move at all instead of once per
+      direction — exact, because the transfer rounds a quarter down — and
+      founding skips rows with no plateau its size. `docs/specs/simulation.md`
+- [x] **Meshing 1.27 → 0.80 ms/tick** at 37.0 chunks. Chunk hashes in four
+      lanes, corner directions from a table, the Laplacian and the dual tile
+      over rows, the box tables interleaved. `docs/specs/rendering.md`
+- [x] **`perf` prints a mesh fingerprint**, every buffer folded after every
+      update: a meshing change that claims to move no vertex has a number to
+      show for it
+- [ ] **Tried and dropped:** the angle-of-repose table *without* the quarter
+      in the test was 28% slower than the `match` it replaced — the cells
+      lying at their angle still went through the loop, with four more loads
+- [ ] **Not done: smoothing a dirty region** instead of the planet. It is the
+      largest thing left in the mesher (three passes over 24,576 cells on 519
+      of 600 ticks of the perf script), and it needs the ghost exchange worked
+      out per region
+- [ ] **Not measured on the §7.6 floor**, and not the client's frame: the
+      renderer, the uploads and the GPU are untouched by this
+
 ## Next
 
 Phase 7's remaining half is transport and signalling, and it is gated on

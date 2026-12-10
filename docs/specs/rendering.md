@@ -236,6 +236,27 @@ against its own baseline). Three changes, one commit each:
   sixteen cells per interior vertex
   (`box_sums_write_the_bytes_the_blocks_did`). 1.83 → 1.63 ms.
 
+**Again, 2026-12**: **1.27 → 0.80 ms at 37.0 chunks/tick**, alternating runs
+of the two binaries, median of nine. `perf` now folds every mesh buffer after
+every update and prints the result as `mesh fingerprint`, so "every buffer
+byte-identical" is a number anyone can read off two runs; it is the same before
+and after on four map/seed pairs. Five changes, one commit each:
+
+- The chunk content hash was one chain of dependent multiplies, some 72,000
+  links a tick over the 96 chunks, paid whether or not anything re-meshed. It
+  is four running hashes side by side now, which do not wait for each other,
+  and the sixteen-bit second words of four cells share one word. The largest
+  of the five, and invisible in an instruction count: it was latency.
+- `corner_direction` is tabulated like the warp (`dir_xyz`, 304 KB), and
+  `cube_corner_cells` refuses inline — it was called for every corner to say
+  no to all but eight.
+- The Laplacian reads five row slices; the heights are widened into the idle
+  buffer once, so the first pass is the same loop as the other two.
+- The dual tile is filled a row at a time, from two runs of `smooth`
+  (`dual_mean` is the one place the expression is written).
+- The five summed-area tables are interleaved, so a block is four reads of
+  five adjacent numbers.
+
 The client also calls `dio_mesh_update` once per **tick** now rather than per
 frame (`game.ts`): the update is the smoothing and 96 chunk hashes even when
 nothing changed, and at 60 Hz against a 30 Hz simulation every second call was
