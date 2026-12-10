@@ -103,15 +103,27 @@ pub fn update(w: &mut World) {
 /// player who flattened more ground would get a smaller settlement for it —
 /// which inverts the entire wide-versus-tall axis of §4.2.
 fn found_new_settlements(w: &mut World) {
+    // Four sweeps over the planet, each asking every cell whether its plateau is
+    // large enough, on a planet that is mostly sea. Founding does not change
+    // `plateau`, so the largest in each row is worked out once and a sweep
+    // walks past the rows that hold nothing its size.
+    let mut row_max = [0u8; 6 * N];
+    for (r, largest) in row_max.iter_mut().enumerate() {
+        let row = idx(r / N, 0, r % N);
+        *largest = w.plateau[row..row + N].iter().fold(0, |m, &p| m.max(p));
+    }
     for &size in &[9u8, 7, 5, 3] {
-        found_at_size(w, size);
+        found_at_size(w, size, &row_max);
     }
 }
 
-fn found_at_size(w: &mut World, size: u8) {
+fn found_at_size(w: &mut World, size: u8, row_max: &[u8; 6 * N]) {
     let k = size as usize;
     for face in 0..6usize {
         for y in 0..N {
+            if row_max[face * N + y] < size {
+                continue;
+            }
             for x in 0..N {
                 let c = idx(face, x, y);
                 if w.plateau[c] < size {
