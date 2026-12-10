@@ -76,8 +76,13 @@ export interface Ui {
     waves: { mine: number; theirs: number }[],
     cause: EndCause,
     level: number,
-    onRestart: (newSeed: boolean) => void,
+    onRestart: (newSeed: boolean, level: number) => void,
   ): void;
+  /**
+   * The pause card: the match stands still behind it until `onResume`. A
+   * fifteen-minute match against a machine had no way to answer the door.
+   */
+  showPause(onResume: () => void, onRestart: () => void): void;
   hide(): void;
 }
 
@@ -96,6 +101,53 @@ export interface EndCause {
 
 export function createUi(): Ui {
   let overlay: HTMLDivElement | null = null;
+  /** The title card's level control, kept so the end card can offer it again. */
+  let opponentControl: LevelControl | null = null;
+
+  /**
+   * Wire a row of `button[data-level]` to `control`: mark the chosen one, and
+   * stop the row's events before they reach a card that acts on any click.
+   */
+  const wireLevels = (row: HTMLElement, control: LevelControl): void => {
+    for (const kind of ["pointerdown", "pointerup", "click"] as const) {
+      row.addEventListener(kind, (ev) => ev.stopPropagation());
+    }
+    const buttons = [...row.querySelectorAll<HTMLButtonElement>("button[data-level]")];
+    const mark = (): void => {
+      const chosen = control.get();
+      for (const b of buttons) {
+        const on = Number(b.dataset.level) === chosen;
+        b.classList.toggle("chosen", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      }
+    };
+    for (const b of buttons) {
+      b.addEventListener("click", () => {
+        control.set(Number(b.dataset.level));
+        mark();
+      });
+    }
+    mark();
+  };
+
+  /**
+   * Buttons that act once, on whichever arrives first: a mouse sends the
+   * pointerdown and then the click, the keyboard only the click.
+   */
+  const wireOnce = (el: HTMLElement, selector: string, act: (b: HTMLButtonElement) => void) => {
+    let done = false;
+    for (const button of el.querySelectorAll<HTMLButtonElement>(selector)) {
+      const go = (ev: Event): void => {
+        // The overlay itself must not treat this as a stray click anywhere.
+        ev.stopPropagation();
+        if (done) return;
+        done = true;
+        act(button);
+      };
+      button.addEventListener("pointerdown", go);
+      button.addEventListener("click", go);
+    }
+  };
 
   const clear = (): void => {
     overlay?.remove();
@@ -115,6 +167,7 @@ export function createUi(): Ui {
       const el = document.querySelector<HTMLDivElement>("#title");
       if (!el) throw new Error("page is missing its title card");
       overlay = el;
+      opponentControl = opponent;
 
       const table = el.querySelector<HTMLTableElement>("#title-controls");
       if (table) {
@@ -153,27 +206,7 @@ export function createUi(): Ui {
       // still somebody choosing a level, and starting the match on it would
       // take the choice away mid-thought.
       const levelRow = el.querySelector<HTMLElement>("#title-level");
-      if (levelRow) {
-        for (const kind of ["pointerdown", "pointerup", "click"] as const) {
-          levelRow.addEventListener(kind, (ev) => ev.stopPropagation());
-        }
-        const buttons = [...levelRow.querySelectorAll<HTMLButtonElement>("button[data-level]")];
-        const mark = (): void => {
-          const chosen = opponent.get();
-          for (const b of buttons) {
-            const on = Number(b.dataset.level) === chosen;
-            b.classList.toggle("chosen", on);
-            b.setAttribute("aria-pressed", on ? "true" : "false");
-          }
-        };
-        for (const b of buttons) {
-          b.addEventListener("click", () => {
-            opponent.set(Number(b.dataset.level));
-            mark();
-          });
-        }
-        mark();
-      }
+      if (levelRow) wireLevels(levelRow, opponent);
 
       // A click before the world is standing is not queued and replayed later:
       // it does nothing, and the card still says "Lädt …" so the player can see
@@ -223,9 +256,22 @@ export function createUi(): Ui {
       waves: { mine: number; theirs: number }[],
       cause: EndCause,
       level: number,
-      onRestart: (newSeed: boolean) => void,
+      onRestart: (newSeed: boolean, level: number) => void,
     ): void {
       const el = make();
+      // The level the rematch is played at. A player who has just lost three
+      // waves to Normal wants Leicht, and the only way to it was a reload.
+      let next = level;
+      const control: LevelControl = {
+        get: () => next,
+        set: (v) => {
+          next = v;
+          opponentControl?.set(v);
+        },
+      };
+      const levelButtons = LEVEL_NAMES.map(
+        (name, i) => `<button type="button" data-level="${i}">${name}</button>`,
+      ).join("");
       const headline = outcome === 1 ? "Sieg" : outcome === 2 ? "Niederlage" : "Unentschieden";
       const causeLine = cause.suddenDeath
         ? outcome === 1
@@ -267,28 +313,44 @@ export function createUi(): Ui {
           <p class="premise">${causeLine}</p>
           ${summary}
           <p class="premise opponent">Gegner: ${levelName(level)}</p>
+          <p class="level"><span>Nächste Runde gegen</span>${levelButtons}</p>
           <p>
             <button data-restart="same">Nochmal spielen</button>
             <button data-restart="new">Neue Welt</button>
           </p>
         </div>`;
-      // Once, whichever arrives first: a mouse sends the pointerdown and then
-      // the click, the keyboard only the click.
-      let chosen = false;
-      for (const button of el.querySelectorAll("button")) {
-        const restart = (ev: Event): void => {
-          // The overlay itself must not treat this as a stray click anywhere.
-          ev.stopPropagation();
-          if (chosen) return;
-          chosen = true;
-          onRestart(button.dataset.restart === "new");
-        };
-        button.addEventListener("pointerdown", restart);
-        button.addEventListener("click", restart);
-      }
+      const levelRow = el.querySelector<HTMLElement>(".level");
+      if (levelRow) wireLevels(levelRow, control);
+      wireOnce(el, "button[data-restart]", (button) => {
+        onRestart(button.dataset.restart === "new", next);
+      });
       // The card arrives while the player's hands are on the keyboard as often
       // as on the mouse; Enter plays again.
       el.querySelector<HTMLButtonElement>("button[data-restart='same']")?.focus({
+        preventScroll: true,
+      });
+    },
+
+    showPause(onResume: () => void, onRestart: () => void): void {
+      const el = make();
+      el.classList.add("pause");
+      el.innerHTML = `
+        <div>
+          <h1>Pause</h1>
+          <p class="premise">Die Welt steht still.</p>
+          <p>
+            <button data-pause="resume" class="start">Weiter</button>
+          </p>
+          <p>
+            <button data-pause="restart">Neu beginnen</button>
+          </p>
+          <p class="start-note">P oder Esc setzt fort</p>
+        </div>`;
+      wireOnce(el, "button[data-pause]", (button) => {
+        if (button.dataset.pause === "restart") onRestart();
+        else onResume();
+      });
+      el.querySelector<HTMLButtonElement>("button[data-pause='resume']")?.focus({
         preventScroll: true,
       });
     },

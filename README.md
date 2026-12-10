@@ -68,6 +68,7 @@ two buttons belong to the one verb that is 90% of the game.
 | shift | thrown: a wider footprint at the impact point |
 | `B` | brush size: normal → increased → extreme |
 | `+` `=` `-` `M` | louder / quieter / mute |
+| `P` | pause; `P` or `Esc` resumes |
 | `F1` or `?` | show or hide the full control list |
 
 Alt and ctrl are not modifiers: with verbs on letter keys, `Ctrl+R` would be an

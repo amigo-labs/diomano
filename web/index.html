@@ -375,6 +375,16 @@
         margin: 0;
         padding: 4px 14px;
       }
+      .overlay p.level:not(#title-level) {
+        margin-top: 4px;
+      }
+      /* The pause card: the frozen frame behind it is the match, so less scrim. */
+      .overlay.pause > div {
+        padding: 26px 64px 22px;
+      }
+      .overlay.pause button.start {
+        margin-bottom: 4px;
+      }
       .overlay .level button.chosen {
         border-color: #ffe9c0;
         color: #ffe9c0;

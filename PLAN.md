@@ -1106,7 +1106,12 @@ Looked at in the built client rather than in the source, at three window sizes:
 - [x] `just verify-boot`, `just play` and `just verify-input` green
 - [ ] **Not done: touch.** The verbs are two mouse buttons and a wheel; a
       phone gets a card that fits and a game it cannot play
-- [ ] **Not done:** choosing another level from the end card, and a pause
+- [x] **A pause.** `P` stops the loop — world, picture and sound — behind a
+      card with `Weiter` and `Neu beginnen`; `P` or Escape resumes. Escape does
+      not *start* a pause: it closes the power menu, and the press after that
+      one is a habit. Only a running match pauses; `verify-input` holds it
+- [x] **The end card offers the next opponent**: three level buttons under
+      the result, remembered and written into the URL like the title card's
 
 ## Next
 
