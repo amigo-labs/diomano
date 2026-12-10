@@ -255,7 +255,8 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   canvas.addEventListener("wheel", cancelIntro, { passive: true });
   addEventListener("keydown", cancelIntro);
 
-  const restart = (newSeed: boolean): void => {
+  const restart = (newSeed: boolean, level = currentLevel): void => {
+    currentLevel = level;
     const nextSeed = newSeed ? (Math.random() * 0xffffffff) >>> 0 : currentSeed;
     currentSeed = nextSeed;
     // Keep the match shareable: the seed lives in the URL either way.
@@ -365,6 +366,50 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
       }`;
     }
   };
+
+  /**
+   * Pause. The loop stops, so the world and the picture both stand still, and
+   * a card says so. Only a running match can be paused: not the title card,
+   * not the end card, not a halted game — and not a lockstep match, when there
+   * is one, which is why this lives here and not in the loop.
+   */
+  let paused = false;
+  const resume = (): void => {
+    if (!paused) return;
+    paused = false;
+    ui.hide();
+    hud.setVisible(true);
+    if (!halted && !document.hidden) {
+      loop.start();
+      void audio.resume();
+    }
+  };
+  const pause = (): void => {
+    if (paused || halted || !matchStarted || handledOutcome !== 0) return;
+    paused = true;
+    // Whatever the hand was holding is let go, as it is when the tab hides.
+    hand.reset();
+    radial.close();
+    loop.stop();
+    void audio.suspend();
+    hud.setVisible(false);
+    ui.showPause(resume, () => {
+      paused = false;
+      restart(false);
+      if (!document.hidden) {
+        loop.start();
+        void audio.resume();
+      }
+    });
+  };
+  // `P` pauses and resumes; Escape only resumes. Escape already closes the
+  // power menu, and a key that closes one thing and — pressed once more —
+  // stops the world is a key nobody can press with confidence.
+  addEventListener("keydown", (ev) => {
+    if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (paused && (ev.code === "KeyP" || ev.key === "Escape")) resume();
+    else if (ev.code === "KeyP") pause();
+  });
 
   /** Last second's rates, read from the console as `diomano.perf`. */
   const perf = { fps: 0, tps: 0, droppedTicks: 0 };
@@ -501,7 +546,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     if (document.hidden) {
       loop.stop();
       void audio.suspend();
-    } else if (!halted) {
+    } else if (!halted && !paused) {
       loop.start();
       if (matchStarted) void audio.resume();
     }

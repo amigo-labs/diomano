@@ -74,6 +74,7 @@ export const CONTROLS: readonly (readonly [string, string])[] = [
   ["Umschalt", "geworfen: größerer Umkreis am Einschlagpunkt"],
   ["B", "Pinselgröße: normal → verstärkt → extrem"],
   ["Esc", "Kraftmenü schließen"],
+  ["P", "Pause — P oder Esc setzt fort"],
   ["+ / = / − / M", "lauter / leiser / stumm"],
   ["F1 oder ?", "diese Steuerung ein- und ausblenden"],
 ] as const;

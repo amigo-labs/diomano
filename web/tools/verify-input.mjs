@@ -833,6 +833,28 @@ async function main() {
       `camera drifted ${dist(idleBefore, idleAfter).toFixed(3)} radii while idle`,
     );
 
+    // --- 17. P stops the world and gives it back ---------------------------
+    //
+    // Last, because a pause that failed to lift would starve every check after
+    // it of ticks. Escape with no menu open must *not* pause: it is the key
+    // that closes the menu, and the press after that one is a habit.
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    const pausedByEscape = await page.locator(".overlay.pause").count();
+    await page.keyboard.press("p");
+    const pauseCard = await becomes(() => document.querySelector(".overlay.pause") !== null, null);
+    const stoppedAt = await tick();
+    await page.waitForTimeout(700);
+    const stoodStill = (await tick()) === stoppedAt;
+    await page.keyboard.press("Escape");
+    const cardGone = await becomes(() => document.querySelector(".overlay.pause") === null, null);
+    const runsAgain = await becomes((t) => window.diomano.sim.e.dio_tick_count() > t, stoppedAt);
+    check(
+      "P pauses, the world stands still, and Escape resumes",
+      pausedByEscape === 0 && pauseCard && stoodStill && cardGone && runsAgain,
+      `escape alone paused ${pausedByEscape}, card ${pauseCard}, still ${stoodStill}, gone ${cardGone}, runs ${runsAgain}`,
+    );
+
     let failed = 0;
     for (const r of results) {
       if (!r.ok) failed++;
