@@ -40,7 +40,7 @@
 #![allow(clippy::float_arithmetic, clippy::cast_precision_loss)]
 
 use crate::seams::{DIR_S, DIR_W, GHOST_DST, GHOST_ENTRIES, GHOST_SRC, step};
-use crate::world::{CELLS, N, World, idx, idx_i, neighbour_flat};
+use crate::world::{CELLS, N, S, World, idx, idx_i};
 
 /// Cells per chunk edge (§7.1 `[START]` 16x16).
 pub const CHUNK: usize = 16;
@@ -477,25 +477,36 @@ impl Mesh {
         // the assertion below pins.
         const _: () =
             assert!(SMOOTH_PASSES.len() % 2 == 1, "an even pass count ends in smooth_pass1");
+        //
+        // Widening the heights into the idle buffer first makes the first pass
+        // the same loop as the others, reading rows rather than indexing the
+        // field through a closure that asked which pass it was on every tap.
+        for (d, &h) in self.smooth_pass1.iter_mut().zip(w.height.iter()) {
+            *d = i32::from(h) * 256;
+        }
         for (pass, &strength) in SMOOTH_PASSES.iter().enumerate() {
             let (dst, src) = if pass % 2 == 0 {
                 (&mut self.smooth, &self.smooth_pass1)
             } else {
                 (&mut self.smooth_pass1, &self.smooth)
             };
-            let read = |c: usize| if pass == 0 { i32::from(w.height[c]) * 256 } else { src[c] };
+            let weight = SMOOTH_WEIGHT.map(|k| k * strength / 256);
             for face in 0..6usize {
                 for y in 0..N {
-                    for x in 0..N {
-                        let c = idx(face, x, y);
-                        let h = read(c);
-                        let mut sum = 0i32;
-                        for dir in 0..4usize {
-                            sum += read(neighbour_flat(c, dir));
-                        }
-                        let mean = sum / 4;
-                        let k = SMOOTH_WEIGHT[(w.material[c] as usize).min(4)] * strength / 256;
-                        dst[c] = h + (mean - h) * k / 256;
+                    // A live row and its four neighbours, ghosts included, are
+                    // five runs of `N` in the face's padded block.
+                    let c = idx(face, 0, y);
+                    let here = &src[c..c + N];
+                    let west = &src[c - 1..c - 1 + N];
+                    let east = &src[c + 1..c + 1 + N];
+                    let south = &src[c - S..c - S + N];
+                    let north = &src[c + S..c + S + N];
+                    let material = &w.material[c..c + N];
+                    for (x, d) in dst[c..c + N].iter_mut().enumerate() {
+                        let h = here[x];
+                        let mean = (north[x] + east[x] + south[x] + west[x]) / 4;
+                        let k = weight[(material[x] as usize).min(4)];
+                        *d = h + (mean - h) * k / 256;
                     }
                 }
             }
