@@ -14,7 +14,7 @@
 //! after the pass. Matter is conserved exactly, and the pass order is unchanged.
 
 use crate::seams::{DIR_E, DIR_N, DIR_S};
-use crate::world::{FluxField, N, World, idx, neighbour_flat};
+use crate::world::{FluxField, N, S, World, idx, neighbour_flat};
 
 /// Flow above which a transfer erodes the bed (§4.4 "eroding flow (> 32)").
 pub const EROSION_FLOW_MIN: i32 = 32;
@@ -65,6 +65,20 @@ fn water_half(w: &mut World, parity: usize) {
             for x in ((parity + y) & 1..N).step_by(2) {
                 let a = idx(face, x, y);
                 if w.water[a] <= 0 {
+                    continue;
+                }
+                // Most wet cells are open sea, level with all four neighbours,
+                // and the loop below would look at each in turn and move on
+                // four times. Asking once is the same answer: the flow is a
+                // quarter of the drop, rounded down, so a cell less than four
+                // units above its lowest neighbour sends nothing in any
+                // direction — and having sent nothing, nothing it would have
+                // read has changed by the time the next direction asks. That
+                // is the sea, and every shallow that has all but settled.
+                let surface = |c: usize| i32::from(w.height[c]) + i32::from(w.water[c]);
+                let lowest =
+                    surface(a + S).min(surface(a + 1)).min(surface(a - S)).min(surface(a - 1));
+                if surface(a) - lowest < 4 {
                     continue;
                 }
                 // Fixed neighbour order, always (§10).
@@ -156,6 +170,11 @@ pub fn transfer_lava(w: &mut World) {
 fn lava_half(w: &mut World, parity: usize) {
     for face in 0..6usize {
         for y in 0..N {
+            // Lava is a few cells around a vent, when there is any at all.
+            let row = idx(face, 0, y);
+            if w.lava[row..row + N].iter().all(|&l| l == 0) {
+                continue;
+            }
             for x in ((parity + y) & 1..N).step_by(2) {
                 let a = idx(face, x, y);
                 if w.lava[a] == 0 {
