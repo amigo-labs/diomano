@@ -910,11 +910,19 @@ impl Mesh {
             if !(0..=N as i32).contains(&gy) {
                 continue;
             }
-            for tx in 0..DUAL_TILE {
-                let gx = ox + tx as i32;
-                if (0..=N as i32).contains(&gx) {
-                    self.scratch_dual[ty * DUAL_TILE + tx] = self.dual_height(face, gx, gy);
-                }
+            // The corners of this row that exist, and the two rows of cells
+            // they average: `dual_height`'s four taps, without working out
+            // four flat indices per corner.
+            let tx0 = (-ox).max(0) as usize;
+            let tx1 = ((N as i32 - ox) as usize).min(DUAL_TILE - 1);
+            let len = tx1 - tx0 + 2;
+            let below = idx_i(face, ox + tx0 as i32 - 1, gy - 1);
+            let below = &self.smooth[below..below + len];
+            let above = idx_i(face, ox + tx0 as i32 - 1, gy);
+            let above = &self.smooth[above..above + len];
+            let out = &mut self.scratch_dual[ty * DUAL_TILE + tx0..=ty * DUAL_TILE + tx1];
+            for (k, d) in out.iter_mut().enumerate() {
+                *d = dual_mean(below[k], below[k + 1], above[k], above[k + 1]);
             }
         }
     }
@@ -941,7 +949,7 @@ impl Mesh {
         let b = self.smooth[idx_i(face, gx, gy - 1)];
         let c = self.smooth[idx_i(face, gx - 1, gy)];
         let d = self.smooth[idx_i(face, gx, gy)];
-        ((a + b + c + d) / 4) as f32 / 256.0
+        dual_mean(a, b, c, d)
     }
 
     /// [`bilinear_dual`] over the untiled grid, for the tests that pin the table.
@@ -1030,6 +1038,13 @@ const WARP_CELLS: f32 = 0.85;
 /// It also keeps the warped sampling inside the one-deep ghost ring, which is
 /// all `idx_i` can address.
 const WARP_FADE_CELLS: f32 = 3.0;
+
+/// One dual-grid height from its four cells of `smooth`. The only place the
+/// expression is written, so the tile and the direct read cannot differ.
+#[inline]
+fn dual_mean(a: i32, b: i32, c: i32, d: i32) -> f32 {
+    ((a + b + c + d) / 4) as f32 / 256.0
+}
 
 /// The warp's spatial period, in cells. Long enough to read as a bend in the
 /// coast rather than as noise on it, and long enough to carry the amplitude
