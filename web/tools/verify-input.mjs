@@ -240,7 +240,7 @@ async function main() {
         const g = window.diomano;
         let found = null;
         g.scene.traverse((o) => {
-          if (o.geometry?.type === "RingGeometry") found = o.material.color.getHex();
+          if (o.name === "footprint") found = o.material.color.getHex();
         });
         return found;
       });
@@ -595,7 +595,7 @@ async function main() {
         const g = window.diomano;
         let s = null;
         g.scene.traverse((o) => {
-          if (o.geometry?.type === "RingGeometry") s = o.scale.x;
+          if (o.name === "footprint") s = o.scale.x;
         });
         return s;
       });

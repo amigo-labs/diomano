@@ -333,6 +333,8 @@ export function createHand(
     group.add(mote);
   }
 
+  // Named for the tools: the beacons over the homes draw rings too.
+  ring.name = "footprint";
   group.add(palm, fill, ring);
   // After the sea. Both are transparent, three sorts them by distance from the
   // *object's* origin, and the sea's is the planet's centre: over water the
