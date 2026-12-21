@@ -474,6 +474,25 @@ pub extern "C" fn dio_next_peak_level() -> i32 {
     diomano_sim::tide::next_peak_level(world()).map_or(i32::MIN, i32::from)
 }
 
+/// What `player` would score if the next peak came now (`tide::forecast`), or
+/// -1 once no wave is left: the number the HUD puts in front of the player.
+#[unsafe(no_mangle)]
+pub extern "C" fn dio_forecast(player: u32) -> i32 {
+    diomano_sim::tide::forecast(world()).map_or(-1, |held| held[(player as usize) % PLAYERS] as i32)
+}
+
+/// What a wave is worth in the final tally (`tide::wave_weight`).
+#[unsafe(no_mangle)]
+pub extern "C" fn dio_wave_weight(wave: u32) -> u32 {
+    diomano_sim::tide::wave_weight(world(), wave.min(255) as u8)
+}
+
+/// 1 while the ebb bares the reef between the two peoples.
+#[unsafe(no_mangle)]
+pub extern "C" fn dio_reef_open() -> u32 {
+    u32::from(diomano_sim::tide::reef_open(world()))
+}
+
 /// 1 from the current wave's peak (when it was scored) until the next wave
 /// begins: the edge the client stages the wave result on.
 #[unsafe(no_mangle)]

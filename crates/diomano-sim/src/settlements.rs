@@ -768,6 +768,61 @@ fn carve_contact_corridor(w: &mut World) {
     });
 }
 
+/// Cells around a spawn that are the same ground for both gods, and the ring
+/// beyond it over which the copy fades into what the generator drew.
+const HOMELAND_RADIUS: i32 = 20;
+const HOMELAND_BLEND: i32 = 8;
+
+/// Give both gods the same homeland: the landscape round the better spawn,
+/// copied round the other.
+///
+/// `balance_spawns` evens out how much land lies *near* a spawn. What scores is
+/// land a people can *reach*, and that depends on the shape of the coast: with
+/// nobody playing at all, one side held 265 cells to 170 at the first peak on
+/// one seed and 497 to 200 at the last. The two homes are on opposite sides of
+/// the planet, so nobody ever sees them together.
+fn twin_homelands(w: &mut World) {
+    let reach = HOMELAND_RADIUS + HOMELAND_BLEND;
+    let line = fair_line(w);
+    let at = |player: usize, dx: i32, dy: i32| {
+        let (face, cx, cy) = STARTS[player];
+        idx(face, (cx as i32 + dx) as usize, (cy as i32 + dy) as usize)
+    };
+    let mut land = [0i32; PLAYERS];
+    for (player, count) in land.iter_mut().enumerate() {
+        for dy in -HOMELAND_RADIUS..=HOMELAND_RADIUS {
+            for dx in -HOMELAND_RADIUS..=HOMELAND_RADIUS {
+                *count += i32::from(i32::from(w.height[at(player, dx, dy)]) > line);
+            }
+        }
+    }
+    let (from, to) = if land[0] >= land[1] { (0, 1) } else { (1, 0) };
+    for dy in -reach..=reach {
+        for dx in -reach..=reach {
+            let d = (dx * dx + dy * dy).isqrt();
+            // 0 outside, HOMELAND_BLEND inside.
+            let k = (reach - d).clamp(0, HOMELAND_BLEND);
+            if k == 0 {
+                continue;
+            }
+            let (a, b) = (at(from, dx, dy), at(to, dx, dy));
+            let (ha, hb) = (i32::from(w.height[a]), i32::from(w.height[b]));
+            w.height[b] = ((ha * k + hb * (HOMELAND_BLEND - k)) / HOMELAND_BLEND) as i16;
+            if k * 2 >= HOMELAND_BLEND {
+                w.material[b] = w.material[a];
+                w.fertility[b] = w.fertility[a];
+                w.vegetation[b] = w.vegetation[a];
+                w.sediment[b] = w.sediment[a];
+            }
+            let depth = i32::from(w.sea_level) - i32::from(w.height[b]);
+            w.water[b] = depth.max(0) as i16;
+            if depth > 0 {
+                w.vegetation[b] = 0;
+            }
+        }
+    }
+}
+
 /// Bootstrap: one settlement per god, antipodal, so influence is non-zero from
 /// tick zero.
 ///
@@ -775,6 +830,7 @@ fn carve_contact_corridor(w: &mut World) {
 /// is projected from settlements. Populous solved the same circularity by simply
 /// placing the first hut.
 pub fn seed_starting_positions(w: &mut World) {
+    twin_homelands(w);
     for (player, &(face, cx, cy)) in STARTS.iter().enumerate() {
         // Surveyed before anything is forced, so the natural relief under the
         // platform itself still counts.
@@ -821,8 +877,78 @@ pub fn seed_starting_positions(w: &mut World) {
     if w.cfg.land_bridge != 0 {
         carve_contact_corridor(w);
     }
+    if w.cfg.reef != 0 {
+        carve_reef(w);
+    }
+    // Both gods open with earth in hand. An empty one made the first thing a
+    // newcomer tries, raising land, a refusal.
+    for hand in &mut w.hand {
+        hand.material = crate::world::HAND_EARTH;
+        hand.amount = STARTING_EARTH;
+    }
     w.ghost_copy_all();
     detect_plateaus(w);
+}
+
+/// Earth in each hand at the start: half a hand, about a second of raising.
+pub const STARTING_EARTH: u16 = crate::world::HAND_CAPACITY / 2;
+
+/// The reef's crest band. Under the calm sea (0) and, less the one-unit
+/// falloff to its flanks, above the ebb (`-tide::EBB`): bare exactly while the
+/// tide is out.
+pub const REEF_CREST_MIN: i16 = -8;
+pub const REEF_CREST_MAX: i16 = -4;
+const _: () = assert!(REEF_CREST_MAX < 0 && REEF_CREST_MIN - 2 > -crate::tide::EBB);
+
+/// Flank depths beside the reef, so it rises out of the deep in steps.
+const REEF_FLANK: [i16; 3] = [-30, -90, -180];
+
+/// Whether a cell reads as reef: rock in the crest band. The opponent leaves
+/// these alone when it digs, or it would quarry away the crossing it uses.
+#[must_use]
+pub fn is_reef(w: &World, c: usize) -> bool {
+    w.cfg.reef != 0
+        && w.material[c] == crate::world::MAT_ROCK
+        && (REEF_CREST_MIN - 2..=REEF_CREST_MAX).contains(&w.height[c])
+}
+
+/// The tidal reef between the spawns (`MapConfig::reef`).
+///
+/// Raise-only along `walk_corridor`'s path, so it connects by construction:
+/// every spine cell ends up at or above the crest band. Land it crosses keeps
+/// its shape; only seabed is lifted. The crest wanders by a cell and widens
+/// here and there so it reads as a reef rather than a dam.
+fn carve_reef(w: &mut World) {
+    let seed = w.cfg.seed ^ CAUSEWAY_SALT;
+    let mut k: i32 = 0;
+    let mut crest: i32 = 0;
+    walk_corridor(|face, x, y, dir| {
+        if k % 3 == 0 {
+            crest = (crest + (crate::hash::hash3(k, 4, 0, seed) % 3) as i32 - 1).clamp(-1, 1);
+        }
+        let span = i32::from(REEF_CREST_MAX - REEF_CREST_MIN) + 1;
+        let base = i32::from(REEF_CREST_MIN)
+            + (crate::hash::hash3(k / 2, 5, 0, seed) as i32).rem_euclid(span);
+        let width = 1 + i32::from(crate::hash::hash3(k / 5, 6, 0, seed).is_multiple_of(3));
+        let lift = |w: &mut World, f: usize, cx: i32, cy: i32, lat: i32| {
+            let off = (lat - crest).abs();
+            if off <= width {
+                raise_seabed(w, f, cx, cy, (base - off) as i16);
+            } else if off <= width + 3 {
+                raise_seabed(w, f, cx, cy, REEF_FLANK[(off - width - 1) as usize]);
+            }
+        };
+        lift(w, face, x, y, 0);
+        for side in [1usize, 3] {
+            let (mut f, mut cx, mut cy) = (face, x, y);
+            let mut d = (dir + side) % 4;
+            for n in 1..=(width + 4) {
+                (f, cx, cy, d) = crate::seams::step(f, cx, cy, d);
+                lift(w, f, cx, cy, if side == 1 { n } else { -n });
+            }
+        }
+        k += 1;
+    });
 }
 
 /// How far round a spawn its first-wave land is counted: the home core's reach
@@ -1383,6 +1509,25 @@ mod tests {
     /// would dissolve a sand ridge in minutes (measured — that is why it is
     /// rock), and the first tide waves must close it only *temporarily*. Two
     /// full tide cycles of empty ticks, then the spawns must still connect.
+    /// Nobody plays, and neither side is ahead for it.
+    #[test]
+    fn an_untouched_world_favours_neither_god() {
+        for terrain in 0..3 {
+            for seed in [0x5EED, 0x9E37_D8A6] {
+                let mut w = World::boxed();
+                w.init(&MapConfig { seed, terrain, ..MapConfig::DEFAULT });
+                for _ in 0..3_950 {
+                    w.tick(&[]);
+                }
+                let (a, b) = (i32::from(w.score[0][0]), i32::from(w.score[1][0]));
+                assert!(
+                    a.min(b) * 100 >= a.max(b) * 85,
+                    "terrain {terrain}, seed {seed:#x}: {a} against {b} with nobody playing"
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_causeway_survives_the_early_game() {
         let mut w = World::boxed();
@@ -1396,6 +1541,7 @@ mod tests {
         // why the sample below lands between waves.
         w.init(&MapConfig {
             land_bridge: 1,
+            reef: 0,
             telegraph_ticks: 300,
             impact_ticks: 150,
             recovery_ticks: 900,

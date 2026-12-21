@@ -135,9 +135,9 @@ pub struct Tuning {
 pub const fn tuning(level: u8, style: u8) -> Tuning {
     let mut t = match level {
         LEVEL_EASY => Tuning {
-            think: 120,
-            hold: 12,
-            pause: 60,
+            think: 220,
+            hold: 10,
+            pause: 90,
             strike_after: 2,
             strike_gap: 1_800,
             reserve: 400,
@@ -217,7 +217,8 @@ pub const fn tuning(level: u8, style: u8) -> Tuning {
         STYLE_RUSH => {
             t.marches = true;
             t.strike_after = 0;
-            t.strike_gap = t.strike_gap * 2 / 3;
+            // At the level's own pace. It struck half again as often until every
+            // style could march at low tide; with both it beat all the others.
         }
         STYLE_DISASTER => {
             // Volcanoes at the level's own pace, from the second wave. At
@@ -468,7 +469,10 @@ fn decide(w: &World, player: usize, t: &Tuning) -> Option<(u8, (u8, u8, u8), u8)
     let (hf, hx, hy) = crate::settlements::STARTS[player];
     let stranded =
         m.active != 0 && w.dist[player][idx(hf, hx, hy)] >= crate::flowfield::FALLBACK_BASE;
-    if t.marches
+    // Every opponent marches when the ebb bares the reef; the easy one only
+    // from the second ebb, so a newcomer sees the crossing before it is used.
+    let ebb_march = crate::tide::reef_open(w) && landed > u8::from(t.steals == 0);
+    if (t.marches || ebb_march)
         && !stranded
         && afford(POWER_MAGNET)
         && let Some(at) = best_enemy_town(w, enemy, None)
@@ -482,6 +486,10 @@ fn decide(w: &World, player: usize, t: &Tuning) -> Option<(u8, (u8, u8, u8), u8)
     }
 
     // 5. Terraform against the next waterline.
+    // The easy opponent leaves the first wave to whoever is learning.
+    if t.steals == 0 && landed == 0 {
+        return None;
+    }
     terraform(w, player, t)
 }
 
@@ -826,6 +834,9 @@ fn score_spot(
     y: usize,
 ) -> Option<i32> {
     let centre = idx(face, x, y);
+    if kind == Spot::Dig && crate::settlements::is_reef(w, centre) {
+        return None; // the crossing both armies use at low tide
+    }
     if kind == Spot::Dig && w.material_under(centre) != HAND_EARTH {
         return None; // an empty hand would come up with water or lava
     }
@@ -1514,10 +1525,11 @@ mod tests {
 
     #[test]
     fn a_rush_with_no_land_to_march_on_buys_no_champions() {
-        // The shipped archipelago: no land joins the spawns. After the first
+        // An archipelago without the reef: nothing joins the spawns. After the first
         // magnet shows there is no path, not one champion is bought.
         let mut cfg = MapConfig::DEFAULT;
         cfg.ai_enabled = 1;
+        cfg.reef = 0;
         cfg.ai_style = [STYLE_RUSH; PLAYERS];
         let mut w = World::boxed();
         w.init(&cfg);

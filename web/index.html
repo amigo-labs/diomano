@@ -96,8 +96,41 @@
         color: #a8b0c0;
         margin: 0 0 26px;
       }
+      /* What the game is, before which button does what. */
+      .overlay .steps {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+        margin: 0 0 20px;
+        padding: 0;
+        list-style: none;
+        color: #a8b0c0;
+        font-size: 14px;
+        line-height: 1.4;
+      }
+      .overlay .steps li {
+        padding: 12px 12px 14px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.05);
+      }
+      .overlay .steps svg {
+        display: block;
+        width: 96px;
+        margin: 0 auto 8px;
+        border-radius: 6px;
+      }
+      .overlay .steps b {
+        display: block;
+        color: #ffe9c0;
+        font-size: 16px;
+      }
+      .overlay .tip {
+        max-width: 34em;
+        margin: 0 auto 22px;
+        color: #ffe9c0;
+      }
       .overlay table {
-        margin: 0 auto 26px;
+        margin: 0 auto 18px;
         border-collapse: collapse;
         text-align: left;
         color: #c8cdd8;
@@ -200,6 +233,11 @@
         }
         .overlay button.start {
           padding: 7px 30px;
+        }
+      }
+      @media (max-height: 760px) {
+        .overlay .steps svg {
+          display: none;
         }
       }
       /* A narrow window: the key above its verb instead of beside it. */
@@ -508,7 +546,7 @@
         height: 6px;
         margin-top: 3px;
         border-radius: 3px;
-        background: #6e83ad;
+        background: #4f7fe8;
         overflow: hidden;
       }
       /*
@@ -525,16 +563,59 @@
         font-variant-numeric: tabular-nums;
       }
       .hud-land .mine {
-        color: #ffe9c0;
+        color: #ffae4d;
       }
       .hud-land .theirs {
-        color: #9fb4de;
+        color: #7fa6ff;
+      }
+      .hud-caption {
+        margin-top: 8px;
+        color: #a8b0c0;
+        font-size: 12px;
+      }
+      .hud-land b {
+        font-size: 22px;
+        line-height: 1.1;
+      }
+      .hud-land .grew b {
+        animation: hud-grew 700ms ease-out;
+      }
+      @keyframes hud-grew {
+        0% {
+          color: #8dff8a;
+          text-shadow: 0 0 12px #8dff8a;
+        }
+      }
+      .hud-verdict {
+        margin-top: 4px;
+        color: #ff9d5e;
+        font-weight: 600;
+      }
+      .hud-verdict.ahead {
+        color: #8ddf8a;
+      }
+      .hud-hand {
+        margin-top: 10px;
+        color: #c8cdd8;
+        font-size: 12px;
+      }
+      .hud-hand-bar {
+        height: 6px;
+        margin: 3px 0 8px;
+        border-radius: 3px;
+        background: #2a303c;
+        overflow: hidden;
+      }
+      .hud-hand-bar i {
+        display: block;
+        height: 100%;
+        background: #c9a06a;
       }
       .hud-bar i {
         display: block;
         height: 100%;
         width: 50%;
-        background: #ffe9c0;
+        background: #ffae4d;
         transition: width 500ms ease;
       }
       /*
@@ -578,11 +659,13 @@
         bottom: 26px;
         left: 50%;
         transform: translateX(-50%);
-        max-width: min(30em, 80vw);
-        padding: 6px 14px;
+        width: max-content;
+        max-width: min(34em, 84vw);
+        padding: 12px 20px;
+        font-size: 16px;
         border-radius: 14px;
-        background: rgba(8, 11, 18, 0.72);
-        color: #c8cdd8;
+        background: rgba(8, 11, 18, 0.86);
+        color: #f0ece2;
         text-align: center;
         opacity: 0;
         transition: opacity 600ms ease;
@@ -666,7 +749,38 @@
     <div class="overlay" id="title">
       <div>
         <h1>diomano</h1>
-        <p class="premise">Zwei Götter, ein Planet. Wessen Volk übersteht die Flutwellen?</p>
+        <p class="premise">
+          Drei Flutwellen kommen. Wer dabei mehr trockenes Land hat, gewinnt die Welle.
+        </p>
+        <ol class="steps">
+          <li>
+            <svg viewBox="0 0 96 56" aria-hidden="true">
+              <path d="M0 40h96v16H0z" fill="#2f6f9f" />
+              <path d="M14 40l12-16h44l12 16z" fill="#5f9f4f" />
+              <path d="M44 24v-9l6-5 6 5v9z" fill="#ff9a2e" />
+              <path d="M30 20V6m-5 5l5-5 5 5" stroke="#ffe9c0" stroke-width="3" fill="none" />
+            </svg>
+            <b>Land bauen</b> Schütte an deiner Küste Land auf.
+          </li>
+          <li>
+            <svg viewBox="0 0 96 56" aria-hidden="true">
+              <path d="M8 56l12-34h56l12 34z" fill="#5f9f4f" />
+              <path d="M0 34q12-10 24 0t24 0 24 0 24 0v22H0z" fill="#2f6f9f" opacity=".85" />
+              <path d="M42 22v-9l6-5 6 5v9z" fill="#ff9a2e" />
+            </svg>
+            <b>Welle überstehen</b> Nur Land über der Flut zählt.
+          </li>
+          <li>
+            <svg viewBox="0 0 96 56" aria-hidden="true">
+              <path d="M0 44h96v12H0z" fill="#2f6f9f" />
+              <path d="M0 44l8-14h18l8 14zM62 44l8-14h18l8 14z" fill="#5f9f4f" />
+              <path d="M30 44h36" stroke="#c9b48a" stroke-width="6" />
+              <path d="M12 30v-8l5-4 5 4v8z" fill="#ff9a2e" />
+              <path d="M74 30v-8l5-4 5 4v8z" fill="#4f86ff" />
+            </svg>
+            <b>Angreifen</b> Bei Ebbe führt ein Riff zum Gegner.
+          </li>
+        </ol>
         <table id="title-controls"></table>
         <p class="more">F1 zeigt im Spiel die ganze Steuerung.</p>
         <p class="volume">
@@ -676,8 +790,8 @@
         </p>
         <p class="level" id="title-level">
           <span>Gegner</span>
-          <button type="button" data-level="0">Leicht</button>
-          <button type="button" data-level="1" class="chosen">Normal</button>
+          <button type="button" data-level="0" class="chosen">Leicht</button>
+          <button type="button" data-level="1">Normal</button>
           <button type="button" data-level="2">Schwer</button>
         </p>
         <button type="button" class="start" id="title-hint" disabled>Lädt …</button>

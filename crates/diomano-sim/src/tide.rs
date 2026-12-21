@@ -25,6 +25,50 @@ use crate::world::{
 pub const DRAWBACK_NUMERATOR: i32 = 1;
 pub const DRAWBACK_DENOMINATOR: i32 = 3;
 
+/// How far the sea falls below its base after a wave, in height units: enough
+/// to bare the reef (`settlements::carve_reef`) and little else.
+pub const EBB: i16 = 12;
+/// Ticks the ebb takes to run out, so the crossing opens in view.
+pub const EBB_TICKS: u32 = 300;
+
+/// Whether the sea is out and the reef between the peoples can be crossed.
+/// A flood cast lifts the whole sea a terrace and closes it.
+#[must_use]
+pub fn reef_open(w: &World) -> bool {
+    w.cfg.reef != 0 && i32::from(w.sea_level) < i32::from(crate::settlements::REEF_CREST_MIN) - 2
+}
+
+/// What a wave is worth. The last counts double, so two lost waves can still
+/// be answered and a match is alive until its final peak.
+#[must_use]
+pub fn wave_weight(w: &World, wave: u8) -> u32 {
+    if w.cfg.waves > 1 && wave.saturating_add(1) == w.cfg.waves { 2 } else { 1 }
+}
+
+/// What each god would score if the next peak came now: soil and rock under
+/// their influence that stands above it. `None` once no wave is left.
+#[must_use]
+pub fn forecast(w: &World) -> Option<[u32; PLAYERS]> {
+    let line = next_peak_level(w)?;
+    let mut held = [0u32; PLAYERS];
+    for face in 0..6usize {
+        for y in 0..N {
+            for x in 0..N {
+                let c = idx(face, x, y);
+                if w.height[c] <= line || !w.habitable(c) {
+                    continue;
+                }
+                match w.influence[c] {
+                    0 => {}
+                    v if v > 0 => held[0] += 1,
+                    _ => held[1] += 1,
+                }
+            }
+        }
+    }
+    Some(held)
+}
+
 /// Advance the tide by one tick.
 pub fn step(w: &mut World) {
     if w.tide.phase == TIDE_DONE {
@@ -60,6 +104,12 @@ pub fn step(w: &mut World) {
             let t = w.tide.timer.min(cfg.telegraph_ticks) as i32;
             let span = cfg.telegraph_ticks.max(1) as i32;
             w.tide.offset = (low * t / span) as i16;
+            // From the second wave on the sea is already out: hold the ebb
+            // until the drawback passes it, or the reef would drown and
+            // reappear at the start of every warning.
+            if cfg.reef != 0 && w.tide.wave > 0 && waves_scored(w) > 0 {
+                w.tide.offset = w.tide.offset.min(-EBB);
+            }
             if w.tide.timer >= cfg.telegraph_ticks {
                 enter(w, TIDE_IMPACT);
             }
@@ -90,7 +140,11 @@ pub fn step(w: &mut World) {
             }
         }
         _ => {
-            w.tide.offset = 0;
+            w.tide.offset = if cfg.reef == 0 {
+                0
+            } else {
+                -(i32::from(EBB) * w.tide.timer.min(EBB_TICKS) as i32 / EBB_TICKS as i32) as i16
+            };
             // After the last wave there is nothing left to rebuild for, so the
             // match closes on the short lull rather than sitting through a full
             // recovery window with its result already determined.
@@ -113,6 +167,11 @@ pub fn step(w: &mut World) {
 
     w.sea_level = w.sea_base.saturating_add(w.tide.offset);
     check_sudden_death(w);
+}
+
+/// Waves that actually peaked: armageddon skips some, and skips the ebb too.
+fn waves_scored(w: &World) -> usize {
+    (0..MAX_WAVES).filter(|&i| w.score[0][i] != 0 || w.score[1][i] != 0).count()
 }
 
 fn enter(w: &mut World, phase: u8) {
@@ -264,24 +323,31 @@ fn check_sudden_death(w: &mut World) {
     }
 }
 
-/// Most waves won takes the match (§5.5).
+/// Most wave points take the match (§5.5, `wave_weight`); level on points, the
+/// god who held more land over all the peaks.
 fn decide_match(w: &mut World) {
     if w.outcome != 0 {
         return;
     }
     let mut wins = [0u32; PLAYERS];
+    let mut land = [0u32; PLAYERS];
     for wave in 0..(w.cfg.waves as usize).min(MAX_WAVES) {
         let a = w.score[0][wave];
         let b = w.score[1][wave];
+        let weight = wave_weight(w, wave as u8);
         if a > b {
-            wins[0] += 1;
+            wins[0] += weight;
         } else if b > a {
-            wins[1] += 1;
+            wins[1] += weight;
         }
+        land[0] += u32::from(a);
+        land[1] += u32::from(b);
     }
-    w.outcome = if wins[0] > wins[1] {
+    let mine = (wins[0], land[0]);
+    let theirs = (wins[1], land[1]);
+    w.outcome = if mine > theirs {
         1
-    } else if wins[1] > wins[0] {
+    } else if theirs > mine {
         2
     } else {
         3
@@ -389,12 +455,75 @@ mod tests {
         for _ in 0..400 {
             step(&mut w);
             if w.tide.phase == TIDE_RECOVERY {
-                assert_eq!(w.tide.offset, 0, "recovery is not calm");
-                assert_eq!(w.sea_level, w.sea_base);
+                assert!((-EBB..=0).contains(&w.tide.offset), "recovery is not calm");
                 saw_recovery = true;
             }
         }
         assert!(saw_recovery, "never reached a recovery window");
+    }
+
+    #[test]
+    fn the_last_wave_counts_double_and_land_breaks_a_tie() {
+        let mut w = tidal_world();
+        w.score = [[0; MAX_WAVES]; PLAYERS];
+        let set = |w: &mut World, a: [u16; 3], b: [u16; 3]| {
+            w.score[0][..3].copy_from_slice(&a);
+            w.score[1][..3].copy_from_slice(&b);
+            w.outcome = 0;
+            decide_match(w);
+            w.outcome
+        };
+        assert_eq!(set(&mut w, [9, 1, 9], [1, 9, 1]), 1);
+        assert_eq!(set(&mut w, [1, 1, 30], [9, 9, 1]), 1, "level on points, more land");
+        assert_eq!(set(&mut w, [1, 1, 10], [9, 9, 9]), 2, "level on points, less land");
+    }
+
+    #[test]
+    fn the_reef_opens_after_a_wave_and_the_next_one_closes_it() {
+        for terrain in [0, 1, 2] {
+            let mut w = World::boxed();
+            let mut cfg = MapConfig::DEFAULT;
+            cfg.terrain = terrain;
+            w.init(&cfg);
+            assert!(!reef_open(&w), "the reef is bare before any wave");
+            let (mut opened, mut closed) = (false, false);
+            for _ in 0..13_000 {
+                step(&mut w);
+                if reef_open(&w) {
+                    // The first drawback bares it for a moment too: a preview.
+                    assert!(w.tide.phase != TIDE_CALM);
+                    opened = true;
+                } else if opened && w.tide.phase == TIDE_IMPACT {
+                    closed = true;
+                }
+            }
+            assert!(opened && closed, "terrain {terrain}: opened {opened}, closed {closed}");
+        }
+    }
+
+    #[test]
+    fn the_ebb_joins_the_two_peoples_on_every_terrain() {
+        for terrain in [0, 1, 2] {
+            for seed in [0x5EED, 1, 77] {
+                let mut w = World::boxed();
+                w.init(&MapConfig { seed, terrain, ..MapConfig::DEFAULT });
+                let before = w.sea_level;
+                w.sea_level = -EBB;
+                crate::water::apply_sea_level(&mut w, before);
+                w.ghost_copy_all();
+                let (f, x, y) = crate::settlements::STARTS[1];
+                w.magnet[0].active = 1;
+                w.magnet[0].face = f as u8;
+                w.magnet[0].x = x as u8;
+                w.magnet[0].y = y as u8;
+                crate::flowfield::rebuild(&mut w);
+                let (f, x, y) = crate::settlements::STARTS[0];
+                assert!(
+                    w.dist[0][idx(f, x, y)] < crate::flowfield::FALLBACK_BASE,
+                    "terrain {terrain}, seed {seed}: no way across at low tide"
+                );
+            }
+        }
     }
 
     #[test]

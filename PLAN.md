@@ -1113,6 +1113,26 @@ Looked at in the built client rather than in the source, at three window sizes:
 - [x] **The end card offers the next opponent**: three level buttons under
       the result, remembered and written into the URL like the title card's
 
+### 32. A game a newcomer understands
+
+Colleagues played it and did not understand it. What was found and changed:
+
+- [x] The first hint could not be followed: the hand started empty. It starts
+      half full, and an empty or full hand now says so in words
+- [x] The title card says how to win, in three pictures, before the controls;
+      a first match is against `Leicht`
+- [x] The panel counts down to the wave and shows what both sides would score
+      if it came now (`dio_forecast`), not a share of all land
+- [x] Hints come one at a time, say what a thing is *for*, and wait until it
+      was done
+- [x] Beacons and rings over both homes, bigger towns and walkers, a hand that
+      is no longer painted over by the sea, `H` / `G` to look home / across
+- [x] Both gods get the same homeland (`twin_homelands`)
+- [x] The reef at ebb, the final wave counting double, halved mana
+      (`docs/specs/depth.md`)
+- [ ] **Not measured: people.** Scripts say the lesson can win; only somebody
+      new to the game can say whether they understood it
+
 ## Next
 
 Phase 7's remaining half is transport and signalling, and it is gated on

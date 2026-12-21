@@ -266,6 +266,26 @@ world. Two peoples starting on separate islands is now a legal opening, and
 raising the land between them is the player's problem — which is the verb the
 game is about.
 
+### The reef
+
+What joins the peoples now is the tide (`MapConfig::reef`, on by default). A
+rock reef lies between the spawns with its crest at -8 to -4: under the calm
+sea, so both still open on separate land. After every wave the sea ebbs to
+`tide::EBB` (12) below its base over ten seconds, the reef falls dry, and it can
+be crossed until the next wave lands. A flood cast raises the whole sea a terrace and closes
+it. The opponent does not quarry it.
+
+### Two copies of one homeland
+
+`settlements::twin_homelands` copies the landscape round the better spawn round
+the other (20 cells, faded out over 8). Counting land *near* a spawn was not enough:
+what scores is land a people can reach. With nobody playing, one side used to
+hold 265 cells to 170 at the first peak, and 497 to 200 at the last, on seed
+`0x9E37D8A6`; it is 171 to 170 now. `an_untouched_world_favours_neither_god`
+holds it to 85%.
+
+### The old road
+
 It survives behind `MapConfig::land_bridge`, off by default, because the §6.3
 corpus needs it: the corpus asks for 200 combat resolutions across ten scripted
 matches, and armies that never meet resolve none. A corpus log states

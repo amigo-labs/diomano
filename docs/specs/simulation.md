@@ -188,6 +188,8 @@ each `[START]`. Mixing is impossible: switching material requires an empty hand.
 The same two verbs (raise, lower) move whatever is held, which is where "carry
 water onto lava to make rock at a chosen location" comes from with no new verb.
 
+Both hands start half full of earth (`settlements::STARTING_EARTH`).
+
 **The empty hand takes what is under it** (user decision: "doesn't the position
 of the hand decide that?"). On a lower with `amount == 0`, `powers::sculpt` sets
 the material from the brush's centre cell via `World::material_under`: lava if

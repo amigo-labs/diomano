@@ -234,9 +234,9 @@ async function main() {
 
     // --- the title card: choose a level without starting --------------------
     check(
-      "Normal is chosen by default",
+      "Leicht is chosen for a first match",
       await read(
-        () => document.querySelector("#title-level button.chosen")?.textContent === "Normal",
+        () => document.querySelector("#title-level button.chosen")?.textContent === "Leicht",
       ),
     );
     await page.click("#title-level button[data-level='0']");
@@ -276,11 +276,12 @@ async function main() {
     // --- the first hint, and doing what it says ------------------------------
     const firstHint = await becomes(
       () =>
-        document.querySelector(".hud-hint.shown")?.textContent?.startsWith("Ebne Land") ?? false,
+        document.querySelector(".hud-hint.shown")?.textContent?.startsWith("Dein Volk braucht") ??
+        false,
       null,
       30_000,
     );
-    check("the first hint asks for level ground", firstHint);
+    check("the first hint says what land is for", firstHint);
     // The player's own settlement, and a dry cell beside it, put in the middle
     // of the screen — what the hint asks the player to look at.
     const beside = await read(() => {
@@ -310,9 +311,21 @@ async function main() {
     await read((c) => window.diomano.aimAtCell(c.face, c.x, c.y), beside);
     await page.waitForTimeout(1200);
     await shoot("play-1-hint");
-    // Lower first — the hand starts empty and a raise would be refused — then
-    // put the earth back: the plain sculpt the hint is about.
-    for (const verb of [VERB.LOWER, VERB.LOWER, VERB.RAISE, VERB.RAISE]) {
+    // The hand starts with earth in it, so the first thing a newcomer tries
+    // works. It did not always: an empty hand refused the first hint.
+    check(
+      "the hand starts with earth in it",
+      (await read(() => window.diomano.sim.e.dio_hand_amount(0))) > 0,
+    );
+    check(
+      "the panel shows what the next peak would score",
+      await becomes(() => {
+        const s = window.diomano.sim.e;
+        const shown = [...document.querySelectorAll(".hud-land b")].map((b) => b.textContent);
+        return shown[0] === String(s.dio_forecast(0)) && shown[1] === String(s.dio_forecast(1));
+      }, null),
+    );
+    for (const verb of Array(6).fill(VERB.RAISE)) {
       await read(({ c, v }) => window.diomano.sim.push(0, v, c.face, c.x, c.y, 0), {
         c: beside,
         v: verb,
@@ -323,8 +336,9 @@ async function main() {
       "a sculpt retires the first hint",
       await becomes(
         () =>
-          !(document.querySelector(".hud-hint")?.textContent ?? "").startsWith("Ebne Land") ||
-          !document.querySelector(".hud-hint.shown"),
+          !(document.querySelector(".hud-hint")?.textContent ?? "").startsWith(
+            "Dein Volk braucht",
+          ) || !document.querySelector(".hud-hint.shown"),
         null,
       ),
     );

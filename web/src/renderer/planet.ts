@@ -805,7 +805,7 @@ export function createPlanet(sim: Sim, view: View, maxAnisotropy = 1): Planet {
       const phase = sim.e.dio_tide_phase();
       const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 260);
       material.uniforms.uPeakShow!.value =
-        peak === NO_PEAK ? 0 : phase === TIDE_TELEGRAPH ? pulse : phase === TIDE_IMPACT ? 0 : 0.4;
+        peak === NO_PEAK ? 0 : phase === TIDE_TELEGRAPH ? pulse : phase === TIDE_IMPACT ? 0 : 0.6;
       material.uniforms.uPeakRadius!.value =
         BASE_RADIUS + (peak === NO_PEAK ? seaLevel : peak) * HEIGHT_TO_RADIUS;
       // A pending `refreshAll` is a whole-buffer upload, and ranges would narrow

@@ -67,6 +67,15 @@ decides it:
   built higher.
 - **Waves every five minutes.** Peaks at 2:10, 7:10 and 12:10, a match in
   13:49 (user decision, `MapConfig::DEFAULT`).
+- **The last wave counts double** (`tide::wave_weight`), so a match is open
+  until it lands: two early waves are not a win. Level points go to whoever
+  held more land over all waves.
+- **War at low tide.** The ebb after each wave bares the reef between the two
+  peoples (`world.md`, *The reef*) and every style marches over it, easy from
+  the second ebb on. Before, 11 of 12 swept matches saw no combat at all.
+- **Mana is scarce.** Income is half of what it was (`MANA_DIVISOR` 512).
+- **The hand starts half full.** The first hint is to raise land; with the
+  empty hand it used to start with, that did nothing but flash red.
 
 ## The opponent
 
@@ -82,7 +91,7 @@ long enough to watch and followed by a pause. Each decision, in order:
    `strike_gap`, never inside `CORE_CLEARANCE` of a home core, gated by a mana
    reserve. Above easy every other strike is a swamp instead, on the enemy
    plateau where it takes the most scoring ground (`Spot::Mire`).
-4. **March** (rush style) — the magnet onto the enemy's best town, then
+4. **March** (rush style; every style while the reef is bare) — the magnet onto the enemy's best town, then
    champions.
 5. **Terraform** — with earth in hand, raise where the most own land (and the
    shelf off its own coast) sits just below the forecast line; otherwise dig
@@ -95,9 +104,9 @@ long enough to watch and followed by a pause. Each decision, in order:
 
 | | easy | normal | hard |
 |---|---|---|---|
-| Thinks every | 120 ticks | 45 | 15 |
-| Holds a raise or dig | 12 ticks | 24 | 30 |
-| Pause after a move | 60 ticks | 24 | 8 |
+| Thinks every | 220 ticks | 45 | 15 |
+| Holds a raise or dig | 10 ticks | 24 | 30 |
+| Pause after a move | 90 ticks | 24 | 8 |
 | Strikes from | wave 2 | wave 1 | wave 1 |
 | Strike spacing | 1,800 ticks | 900 | 450 |
 | Strike brush | poured | increased | extreme |
@@ -105,6 +114,11 @@ long enough to watch and followed by a pause. Each decision, in order:
 | Picks | the first good spot | the best spot | the best spot |
 | Floods / armageddon | no / no | yes / no | yes / yes |
 | Swamps | never | every other strike | every other strike |
+
+Easy also leaves the first wave alone. Its yardstick is `sweep --profile novice
+--level easy`: a script that does what the on-screen hints say and nothing
+else. It lost five of six matches before the rules above; a lesson that teaches
+losing is not one.
 
 Styles modify a level: **turtle** strikes at half the rate, holds its raises
 half again as long with half the pause, builds against the *last* wave's line

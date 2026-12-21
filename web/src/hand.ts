@@ -334,6 +334,10 @@ export function createHand(
   }
 
   group.add(palm, fill, ring);
+  // After the sea. Both are transparent, three sorts them by distance from the
+  // *object's* origin, and the sea's is the planet's centre: over water the
+  // hand was drawn first and the ocean painted over it.
+  for (const part of [palm, distal, fill, ring, ...motes]) part.renderOrder = 10;
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2(0, 0);

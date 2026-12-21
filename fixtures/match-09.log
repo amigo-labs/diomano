@@ -8,6 +8,7 @@ free_powers 1
 ai 1
 endless 1
 land_bridge 1
+reef 1
 waves 7
 telegraph_ticks 300
 impact_ticks 150

@@ -111,6 +111,12 @@ interface RawExports {
   dio_ticks_to_impact(): number;
   /** Sea level at the next wave peak, or -2^31 once no wave is left. */
   dio_next_peak_level(): number;
+  /** What `player` would score if the next peak came now; -1 once none is left. */
+  dio_forecast(player: number): number;
+  /** What a wave is worth: the last one counts double. */
+  dio_wave_weight(wave: number): number;
+  /** 1 while the ebb bares the reef between the two peoples. */
+  dio_reef_open(): number;
   /** 1 from the current wave's peak until the next wave begins. */
   dio_tide_scored(): number;
   /** Consecutive ticks with no influence while sudden death is armed; 0 = safe. */
@@ -610,7 +616,7 @@ function boot(): void {
   };
 
   // The opponent's level: the URL's `level=` if it names one, else the last
-  // one chosen here, else Normal. A choice on the card is remembered *and*
+  // one chosen here, else Leicht. A choice on the card is remembered *and*
   // written into the URL, like the seed, so a link carries the match it was.
   // It reaches the simulation in `begin` — the world behind the card was
   // initialised long before anyone chose — and again on every restart.
@@ -625,7 +631,8 @@ function boot(): void {
             const v = Number.parseInt(raw, 10);
             return v >= 0 && v < LEVEL_PARAM.length ? v : null;
           },
-          1,
+          // A first match is for finding out what the game is.
+          0,
         );
   const level: LevelControl = {
     get: () => chosenLevel,

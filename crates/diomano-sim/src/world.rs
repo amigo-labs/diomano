@@ -596,6 +596,14 @@ pub struct MapConfig {
     /// meet resolve none. A corpus log states `land_bridge 1` for itself, the
     /// same way it states its own tide.
     pub land_bridge: u8,
+    /// Lay a tidal reef between the two spawns and let the sea ebb after every
+    /// wave (`tide::EBB`).
+    ///
+    /// Not the road `land_bridge` was: at the calm sea the reef is under water,
+    /// so the peoples still begin on separate land. After each wave the ebb
+    /// bares it, armies can cross until the next wave takes it back, and
+    /// contact is something the tide causes (pillar 5).
+    pub reef: u8,
     /// A swamp swallows every walker that enters it (§5.2's "bottomless"),
     /// instead of the default: a swamp cell takes one walker and is ground
     /// again. Either way raising or lowering over it buries or digs it out.
@@ -652,6 +660,7 @@ impl MapConfig {
         ai_style: [0; PLAYERS],
         ai_mirror: 0,
         land_bridge: 0,
+        reef: 1,
         swamp_bottomless: 0,
         endless: 0,
     };
@@ -1657,7 +1666,9 @@ impl World {
 
     /// HANDOFF §4.6: mana from held habitable territory, not from population.
     pub fn accrue_mana(&mut self) {
-        const MANA_DIVISOR: i32 = 256;
+        // Doubled from 256: an idle god reached the first wave with 2,400 mana
+        // against a 120-mana earthquake, so no power was ever a choice.
+        const MANA_DIVISOR: i32 = 512;
         let mut acc = [0i32; PLAYERS];
         for face in 0..6usize {
             for y in 0..N {
@@ -1689,8 +1700,8 @@ impl World {
             //
             // `mult` is the §4.6 tier multiplier in sixteenths (16 is x1), so
             // the income is `cells * (mult / 16) / MANA_DIVISOR` units per tick;
-            // in Q16.16 that is `cells * mult * 65536 / (16 * 256)`, i.e.
-            // `cells * mult * 16`. Written as that multiplication rather than as
+            // in Q16.16 that is `cells * mult * 65536 / (16 * 512)`, i.e.
+            // `cells * mult * 8`. Written as that multiplication rather than as
             // `(cells * mult) << 16` followed by the division: the shift is the
             // one arithmetic operator `overflow-checks` does not guard the value
             // of, and past `cells * mult >= 32768` (one citadel's reach on a
@@ -2445,6 +2456,8 @@ mod tests {
         // must be positive and land on the cap, never wrap.
         w.mana = [0; PLAYERS];
         w.accrue_mana();
+        assert!(w.mana_units(0) > 5_000, "the largest possible income wrapped");
+        w.accrue_mana();
         assert_eq!(w.mana_units(0), 9_999, "a planet-sized income did not reach the cap");
         assert_eq!(w.mana_units(1), 0);
 
@@ -2481,7 +2494,7 @@ mod tests {
         assert_eq!(held, 256);
         w.mana = [0; PLAYERS];
         w.accrue_mana();
-        assert_eq!(w.mana[0], 1 << 16, "256 held cells with no settlement is one unit per tick");
+        assert_eq!(w.mana[0], 1 << 15, "256 held cells with no settlement is half a unit per tick");
 
         // And a modest, realistic holding just past the old threshold: 2,000
         // cells with one citadel is `acc * mult = 46,000`.
@@ -2523,10 +2536,10 @@ mod tests {
         let before = w.mana[0];
         w.accrue_mana();
         assert!(w.mana[0] > before, "holding {held} cells with a citadel lost mana");
-        // `mult = 16 + 7` for one citadel; `* 16` is the Q16.16 form of `/ 4096`.
+        // `mult = 16 + 7` for one citadel; `* 8` is the Q16.16 form of `/ 8192`.
         assert_eq!(
             w.mana[0] - before,
-            (held as i32) * 23 * 16,
+            (held as i32) * 23 * 8,
             "income is not cells * (mult / 16) / MANA_DIVISOR"
         );
     }

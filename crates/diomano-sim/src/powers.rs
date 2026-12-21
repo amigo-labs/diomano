@@ -652,6 +652,7 @@ pub fn parse_manifest(src: &str) -> Result<MapConfig, ParseError> {
                     "recovery_ticks" => cfg.recovery_ticks = v.clamp(1, 100_000) as u32,
                     "lull_ticks" => cfg.lull_ticks = v.clamp(1, 100_000) as u32,
                     "land_bridge" => cfg.land_bridge = u8::from(v != 0),
+                    "reef" => cfg.reef = u8::from(v != 0),
                     "escalation" => cfg.escalation = v.clamp(100, 1000) as u16,
                     "strength" => cfg.wave_strength = v.clamp(0, 4096) as i16,
                     _ => return Err(err(line_no, "unknown key in [mode.tide]")),
@@ -790,6 +791,7 @@ pub fn parse_log_header(src: &str) -> Result<LogHeader, ParseError> {
             "endless" => cfg.endless = u8::from(v != 0),
             // The §6.3 corpus's land bridge. Off everywhere else; see
             // `MapConfig::land_bridge`.
+            "reef" => cfg.reef = u8::from(v != 0),
             "land_bridge" => cfg.land_bridge = u8::from(v != 0),
             // Bitmask over the power ids: bit `i` enables power `i`.
             //
@@ -1078,6 +1080,7 @@ enabled = true
         let mut cfg = MapConfig::DEFAULT;
         cfg.terrain = TERRAIN_PANGAEA;
         w.init(&cfg);
+        w.hand[0].amount = 0;
         assert_eq!(w.hand[0].material, HAND_EARTH);
 
         // Switching is free while empty.
@@ -1142,6 +1145,7 @@ enabled = true
         let mut cfg = MapConfig::DEFAULT;
         cfg.terrain = TERRAIN_PANGAEA;
         w.init(&cfg);
+        w.hand[0].amount = 0;
         let lower =
             |x, y| Command { tick: 0, x, y, player: 0, verb: VERB_LOWER, face: 4, modifier: 0 };
 
@@ -1171,7 +1175,13 @@ enabled = true
         // Over ground with a film thinner than a terrace: ground, not a sip.
         w.hand[0].amount = 0;
         let land = idx(4, 20, 20);
-        w.height[land] = w.sea_level + 400;
+        // Level under the whole brush: a dig cuts the highest cell first, and
+        // whatever the map put next door may be higher.
+        for y in 19..=21 {
+            for x in 19..=21 {
+                w.height[idx(4, x, y)] = w.sea_level + 400;
+            }
+        }
         w.water[land] = TERRACE - 1;
         w.lava[land] = 0;
         let top = w.height[land];
@@ -1499,10 +1509,11 @@ enabled = true
         let cells = 250i64;
         let mult = 16 + 4 * i64::from(crate::world::TIER_STRENGTH[2]);
         let per_tick_q16 = (cells * mult) << 16;
-        let per_tick_units = (per_tick_q16 / (256 * 16)) >> 16;
+        // Accumulated in Q16.16 and only then narrowed, as the sim does it.
+        let per_tick_q16 = per_tick_q16 / (512 * 16);
         let cfg = MapConfig::DEFAULT;
         let two_cycles = 2 * i64::from(cfg.telegraph_ticks + cfg.impact_ticks + cfg.recovery_ticks);
-        let earned = per_tick_units * two_cycles;
+        let earned = (per_tick_q16 * two_cycles) >> 16;
         let price = i64::from(cfg.power_cost[crate::world::POWER_ARMAGEDDON]);
         assert!(
             earned >= price,
