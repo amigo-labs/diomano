@@ -353,6 +353,25 @@ Walker cap `[START]` 512 per player. Walker movement costs 0.001 ms/tick at the
 populations reached in the perf run, so the cap is nowhere near binding; it has
 not been stress-measured at 512 and remains `[MEASURE]`.
 
+### Water kills
+
+A walker standing on a cell with a terrace of water or more on it is lost
+(`World::drowns`, `walkers::drown`), whoever owns it, champion and leader
+included. Walkers never step into water, so this only ever happens because the
+water came to them: a wave, a flood, the reef closing at the end of the ebb, or
+land dug out from under them. A film shallower than a terrace is ground, or the
+ebb would drown everyone who crosses on it.
+
+While the wave is in (`TIDE_IMPACT`), the shore itself is no safer: a walker
+with deep water on one of its four neighbours is taken too (`snatched`).
+Measured on the novice sweep, drowning alone took zero to seven people in a
+match, because few stand below the peak; with the reach it is up to thirty, and
+the winners did not change (5:1 either way). In a calm sea the shore is safe:
+walking along the beach must not be a gamble.
+
+Losses are written to a ring in the census (`losses`, the verb events' layout,
+never hashed), which is how the client knows where to draw them.
+
 ## Settlements and mana
 
 **Build sites are contiguous plateaus of exactly equal height.** Detected by an

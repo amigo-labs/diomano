@@ -267,7 +267,20 @@ pub struct Census {
     pub verb_events_written: u32,
     /// Walkers a swamp swallowed, by their owner.
     pub swamp_victims: [u32; PLAYERS],
+    /// Walkers the water took, by their owner (`walkers::drown`).
+    pub drowned: [u32; PLAYERS],
+    /// Where walkers went under, water and swamp alike: a ring like
+    /// [`Census::verb_events`], and one of its own because the client counts
+    /// that one to learn whether its commands were applied. `verb` is
+    /// [`LOST_TO_WATER`] or [`LOST_TO_SWAMP`].
+    pub losses: [VerbEvent; VERB_EVENTS],
+    pub losses_written: u32,
 }
+
+/// [`Census::losses`]: the walker drowned.
+pub const LOST_TO_WATER: u8 = 0;
+/// [`Census::losses`]: the walker sank in a swamp.
+pub const LOST_TO_SWAMP: u8 = 1;
 
 /// Capacity of the verb-event ring. At most one command per verb per player per
 /// tick survives gating, so this holds several ticks' worth.
@@ -310,6 +323,9 @@ impl Census {
         verb_events: [VerbEvent::ZEROED; VERB_EVENTS],
         verb_events_written: 0,
         swamp_victims: [0; PLAYERS],
+        drowned: [0; PLAYERS],
+        losses: [VerbEvent::ZEROED; VERB_EVENTS],
+        losses_written: 0,
     };
 }
 
@@ -1373,6 +1389,15 @@ impl World {
         self.lava[c] == 0
             && i32::from(self.height[c]) > i32::from(self.sea_level)
             && i32::from(self.water[c]) < i32::from(TERRACE)
+    }
+
+    /// Water deep enough to take whoever stands in it: a terrace of it, the
+    /// same line `passable` and the hand draw. A film the ebb leaves behind is
+    /// ground; a wave, a flood or land dug out from under somebody is not.
+    #[inline]
+    #[must_use]
+    pub fn drowns(&self, c: usize) -> bool {
+        i32::from(self.water[c]) >= i32::from(TERRACE)
     }
 
     /// What an empty hand picks up here (§4.2): the hand is a pipette, and what

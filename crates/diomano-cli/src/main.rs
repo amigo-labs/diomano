@@ -1017,6 +1017,8 @@ struct SweepMatch {
     /// Swamps cast, and the walkers they swallowed per owner.
     swamps: u32,
     sunk: [u32; 2],
+    /// Walkers the water took.
+    drowned: [u32; 2],
     /// Longest stretch, in ticks, with nothing a spectator would notice: no
     /// combat, no settlement founded, raised or lost, no power cast (raise
     /// and lower excluded — they never stop), no wave peak.
@@ -1182,6 +1184,7 @@ fn sweep_one(seed: u32, terrain: u8, profile: Profile, level: u8, cap: Option<u3
         combat: w.census.combat_resolutions,
         swamps: w.census.verb_applied[usize::from(VERB_SWAMP)],
         sunk: w.census.swamp_victims,
+        drowned: w.census.drowned,
         quiet,
     }
 }
@@ -1233,7 +1236,7 @@ fn cmd_sweep(o: &Opts) -> Result<(), String> {
     };
 
     println!(
-        "profile          terrain      seed        end       mm:ss  cause    winner  settle  tiers   combat swamp sunk     quiet  peaks (p0/p1 habitable cells held)"
+        "profile          terrain      seed        end       mm:ss  cause    winner  settle  tiers   combat swamp sunk     drown    quiet  peaks (p0/p1 habitable cells held)"
     );
     let mut failures = Vec::new();
     for (_, m) in &results {
@@ -1252,7 +1255,7 @@ fn cmd_sweep(o: &Opts) -> Result<(), String> {
         let peaks: Vec<String> =
             m.peaks.iter().map(|(t, a, b)| format!("{}@{a}/{b}", mmss(*t))).collect();
         println!(
-            "{:<16} {:<12} {:#010x}  {:<9} {:<6} {:<8} {:<7} {}/{:<5} {}/{:<5} {:<6} {:<5} {:<8} {:<6} {}",
+            "{:<16} {:<12} {:#010x}  {:<9} {:<6} {:<8} {:<7} {}/{:<5} {}/{:<5} {:<6} {:<5} {:<8} {:<8} {:<6} {}",
             m.profile.name(),
             terrain_name(m.terrain),
             m.seed,
@@ -1267,6 +1270,7 @@ fn cmd_sweep(o: &Opts) -> Result<(), String> {
             m.combat,
             m.swamps,
             format!("{}/{}", m.sunk[0], m.sunk[1]),
+            format!("{}/{}", m.drowned[0], m.drowned[1]),
             mmss(m.quiet),
             peaks.join(" ")
         );

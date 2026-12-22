@@ -11,8 +11,8 @@
 use crate::fixed::{Fx, ONE};
 use crate::seams::{Axis, DIR_DX, DIR_DY, DIR_E, DIR_N, DIR_S, DIR_W, SEAM};
 use crate::world::{
-    MAT_SOIL, MAT_SWAMP, N, NO_FLOW, NO_SETTLEMENT, PLAYERS, WALKER_ALIVE, WALKER_CHAMPION,
-    WALKER_LEADER, Walker, World, idx,
+    LOST_TO_SWAMP, LOST_TO_WATER, MAT_SOIL, MAT_SWAMP, N, NO_FLOW, NO_SETTLEMENT, PLAYERS, S,
+    TIDE_IMPACT, WALKER_ALIVE, WALKER_CHAMPION, WALKER_LEADER, Walker, World, idx,
 };
 
 /// Cells per tick. `[START]` 1/16 of a cell, i.e. ~1.9 cells per second.
@@ -145,6 +145,13 @@ fn step_walker(w: &mut World, id: usize) {
     let cx = crate::fixed::floor_int(wk.x).clamp(0, N as i32 - 1);
     let cy = crate::fixed::floor_int(wk.y).clamp(0, N as i32 - 1);
     let here = idx(face, cx as usize, cy as usize);
+    // Walkers never walk into water, so one standing in it had the water come
+    // to them: a wave, a flood, the reef closing at the end of the ebb. While
+    // the wave is in, the shore itself is no safer (`snatched`).
+    if w.drowns(here) || (w.tide.phase == TIDE_IMPACT && snatched(w, here)) {
+        drown(w, id);
+        return;
+    }
     // A swamp laid under a walker's feet takes it as surely as one it walks
     // into: one standing still — on the magnet, or with nowhere to go — would
     // otherwise stand on it unharmed for good.
@@ -213,7 +220,51 @@ fn sink(w: &mut World, id: usize, c: usize) {
     if w.cfg.swamp_bottomless == 0 {
         w.material[c] = MAT_SOIL;
     }
+    record_loss(w, id, LOST_TO_SWAMP);
     remove(w, id);
+}
+
+/// The water takes whoever stands in it (`World::drowns`).
+///
+/// Anyone's, a champion and a leader included, like a swamp: water has no
+/// owner. A leader drops the magnet where it went under, so an army that was
+/// following it marches for the shore nearest to that spot. This is what makes
+/// a coast worth raising before a wave rather than only worth scoring after it.
+fn drown(w: &mut World, id: usize) {
+    let owner = (w.walkers[id].owner as usize) % PLAYERS;
+    w.census.drowned[owner] = w.census.drowned[owner].saturating_add(1);
+    record_loss(w, id, LOST_TO_WATER);
+    remove(w, id);
+}
+
+/// Whether deep water stands on a cell next door.
+///
+/// Only asked while the wave is in. What lives in the water reaches one cell
+/// ashore then, so a crowd on the beach is taken and a crowd a row inland is
+/// not. Drowning alone took nobody most matches would notice — zero to seven
+/// walkers in fourteen minutes, because people seldom stand below the peak —
+/// and the reach makes it up to thirty on a shore nobody raised, with every
+/// outcome of the novice sweep unchanged. The rest of the time the shore is
+/// safe: walking along the sea must not be a gamble.
+fn snatched(w: &World, c: usize) -> bool {
+    [c - 1, c + 1, c - S, c + S].iter().any(|&b| w.drowns(b))
+}
+
+/// Tell the renderer where a walker went under. Cosmetic, never hashed.
+fn record_loss(w: &mut World, id: usize, how: u8) {
+    let wk = w.walkers[id];
+    let slot = w.census.losses_written as usize % crate::world::VERB_EVENTS;
+    w.census.losses[slot] = crate::world::VerbEvent {
+        face: wk.face,
+        x: crate::fixed::floor_int(wk.x).clamp(0, N as i32 - 1) as u8,
+        y: crate::fixed::floor_int(wk.y).clamp(0, N as i32 - 1) as u8,
+        verb: how,
+        player: wk.owner,
+        modifier: 0,
+        radius: 0,
+        _pad: 0,
+    };
+    w.census.losses_written = w.census.losses_written.wrapping_add(1);
 }
 
 /// First walker to reach the magnet becomes leader (§5.1).
@@ -329,7 +380,7 @@ pub fn cell_of(wk: &Walker) -> usize {
 mod tests {
     use super::*;
     use crate::seams::step;
-    use crate::world::{Magnet, MapConfig, TERRAIN_PANGAEA};
+    use crate::world::{Magnet, MapConfig, TERRACE, TERRAIN_PANGAEA};
 
     fn open_world() -> alloc::boxed::Box<World> {
         let mut cfg = MapConfig::DEFAULT;
@@ -616,6 +667,42 @@ mod tests {
         movement(&mut w);
         assert!(!w.walkers[id].alive(), "a walker stood on a swamp unharmed");
         assert_eq!(w.census.swamp_victims, [0, 1]);
+    }
+
+    #[test]
+    fn water_takes_whoever_it_reaches() {
+        let mut w = open_world();
+        w.flow[1].fill(NO_FLOW);
+        let id = spawn(&mut w, 1, 4, 30, 30, 2, NO_SETTLEMENT).unwrap() as usize;
+        w.walkers[id].flags |= WALKER_CHAMPION;
+        let here = cell_of(&w.walkers[id]);
+        // A film is ground: the ebb leaves one, and people cross it.
+        w.water[here] = TERRACE - 1;
+        movement(&mut w);
+        assert!(w.walkers[id].alive(), "a puddle drowned a walker");
+        w.water[here] = TERRACE;
+        movement(&mut w);
+        assert!(!w.walkers[id].alive(), "a champion stood in the sea unharmed");
+        assert_eq!(w.census.drowned, [0, 1]);
+        assert_eq!(w.census.losses_written, 1);
+        let e = w.census.losses[0];
+        assert_eq!((e.face, e.x, e.y, e.verb, e.player), (4, 30, 30, LOST_TO_WATER, 1));
+    }
+
+    #[test]
+    fn a_wave_takes_people_off_the_shore_and_a_calm_sea_does_not() {
+        let mut w = open_world();
+        w.flow[0].fill(NO_FLOW);
+        let shore = spawn(&mut w, 0, 4, 30, 30, 2, NO_SETTLEMENT).unwrap() as usize;
+        let inland = spawn(&mut w, 0, 4, 32, 30, 2, NO_SETTLEMENT).unwrap() as usize;
+        w.water[idx(4, 29, 30)] = TERRACE;
+        w.tide.phase = crate::world::TIDE_CALM;
+        movement(&mut w);
+        assert!(w.walkers[shore].alive(), "the calm sea reached ashore");
+        w.tide.phase = TIDE_IMPACT;
+        movement(&mut w);
+        assert!(!w.walkers[shore].alive(), "the wave left the beach alone");
+        assert!(w.walkers[inland].alive(), "the wave reached two cells inland");
     }
 
     #[test]

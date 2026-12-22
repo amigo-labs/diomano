@@ -213,6 +213,19 @@ pub extern "C" fn dio_verb_events_written() -> u32 {
     world().census.verb_events_written
 }
 
+/// Ring of walkers lost to water or swamp, for the renderer. Same status and
+/// same reading rules as [`dio_verb_events_ptr`].
+#[unsafe(no_mangle)]
+pub extern "C" fn dio_losses_ptr() -> *const diomano_sim::world::VerbEvent {
+    world().census.losses.as_ptr()
+}
+
+/// Total walkers ever lost to water or swamp.
+#[unsafe(no_mangle)]
+pub extern "C" fn dio_losses_written() -> u32 {
+    world().census.losses_written
+}
+
 // ---------------------------------------------------------------------------
 // Mesh pointers
 // ---------------------------------------------------------------------------
