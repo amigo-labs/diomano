@@ -1160,6 +1160,16 @@ Colleagues played it and did not understand it. What was found and changed:
 - [ ] **Open: is the opening worth winning?** The first two waves now count only
       through the land and mana they leave behind
 
+### 35. The village and its beasts, as drawn
+
+- [x] Hut, house, keep and citadel after the concept board: plaster and timber,
+      lit windows, tiled roofs in the side's colour
+- [x] One person at two resolutions, with a hood, a face, a smock and boots;
+      they stand beside their house and look where they walk
+- [x] The Nimmer remodelled, rounder broadleaves
+- [ ] **Not measured: frame rate on real hardware.** Tier 2 has more triangles
+      than before; only the software renderer has been seen drawing them
+
 ## Next
 
 Phase 7's remaining half is transport and signalling, and it is gated on

@@ -1,55 +1,57 @@
-# A timber-framed house: a stone plinth, plaster between posts and rails, a
-# gable roof that overhangs the eaves, a chimney through it, shuttered windows,
-# and the side's colour twice — the tiles of the whole roof for the view from
-# above, a banner beside the door for the view from the side.
+# A timber-framed house, after the concept board "Das Dorf": a stone footing,
+# white plaster in a dark frame, a round lit window in each gable, and a deep
+# roof whose tile courses step down to a flared eave. The whole roof is the
+# side's: the look from above, which is the usual one, is mostly roof.
 # Z is up, -Y is the front, the ridge runs along X.
 
-def timber(m) = m | mat("timber", color=(0.43, 0.30, 0.19))
-def dark(m) = m | mat("door", color=(0.35, 0.24, 0.15))
+def plaster(m) = m | mat("plaster", color=(0.93, 0.89, 0.80))
+def timber(m) = m | mat("timber", color=(0.30, 0.17, 0.09))
+def stone(m) = m | mat("stone", color=(0.66, 0.61, 0.55))
+def shadow(m) = m | mat("door", color=(0.24, 0.15, 0.09))
+def glass(m) = m | mat("glass", color=(1.0, 0.72, 0.22))
+def tile(m) = m | mat("team", color=(1, 1, 1))
+def tile_b(m) = m | mat("team_b", color=(0.72, 0.72, 0.72))
 
-plinth = box(0.94, 0.70, 0.08, z0=0)
-  | mat("stone", color=(0.58, 0.56, 0.50))
-walls = box(0.88, 0.64, 0.46, z0=0.06)
-  | mat("plaster", color=(0.91, 0.86, 0.76))
+footing = stone(box(0.96, 0.72, 0.10, z0=0))
+walls = plaster(box(0.86, 0.62, 0.46, z0=0.06))
+gables = plaster(extrude2d([(-0.31, 0.5), (0.31, 0.5), (0, 0.98)], -0.43, 0.43) | rot(90, 0, 90))
 
-# Corner posts, a rail at mid height and a plate under the eaves.
-posts = timber(box(0.06, 0.06, 0.46, z0=0.06,
-  at=[(-0.425, -0.305, 0), (0.425, -0.305, 0), (-0.425, 0.305, 0), (0.425, 0.305, 0)]))
-rails = timber(box(0.90, 0.025, 0.04, at=[(0, -0.325, 0.30), (0, 0.325, 0.30)]))
-plates = timber(box(0.90, 0.03, 0.05, at=[(0, -0.325, 0.50), (0, 0.325, 0.50)]))
-braces = timber(box(0.025, 0.66, 0.04, at=[(-0.445, 0, 0.30), (0.445, 0, 0.30)]))
+# The frame: corner posts, a plate under the eaves, a post and a rail on each
+# side, and in the gables a king post under a tie beam.
+posts = timber(box(0.075, 0.075, 0.46, z0=0.07,
+  at=[(-0.415, -0.295, 0), (0.415, -0.295, 0), (-0.415, 0.295, 0), (0.415, 0.295, 0)]))
+plates = timber(box(0.88, 0.04, 0.06, at=[(0, -0.31, 0.49), (0, 0.31, 0.49)]))
+ties = timber(box(0.04, 0.66, 0.07, at=[(-0.435, 0, 0.52), (0.435, 0, 0.52)]))
+sills = timber(box(0.04, 0.62, 0.05, at=[(-0.435, 0, 0.12), (0.435, 0, 0.12)]))
+studs = timber(box(0.04, 0.055, 0.84, z0=0.10, at=[(-0.435, 0, 0), (0.435, 0, 0)]))
+braces = timber(box(0.045, 0.03, 0.36, rot=(0, 40, 0), at=[(-0.27, 0.312, 0.29), (-0.27, -0.312, 0.29)])
+  | add(box(0.045, 0.03, 0.36, rot=(0, -40, 0), at=[(0.27, 0.312, 0.29)])))
 
-# The diagonals that make it half-timbered, on the front and the back.
-crosses = timber(box(0.035, 0.02, 0.30, rot=(0, 38, 0), at=[(-0.33, -0.325, 0.19), (-0.33, 0.325, 0.19)])
-  | add(box(0.035, 0.02, 0.30, rot=(0, -38, 0), at=[(0.33, -0.325, 0.40), (0.33, 0.325, 0.40)])))
+rounds = timber(cyl(0.105, 0.05, segs=10, axis=x, at=[(-0.45, 0, 0.72), (0.45, 0, 0.72)]))
+lights = glass(cyl(0.066, 0.06, segs=8, axis=x, at=[(-0.455, 0, 0.72), (0.455, 0, 0.72)])
+  | add(box(0.13, 0.04, 0.13, at=(0.22, -0.31, 0.32))))
+casement = timber(box(0.19, 0.035, 0.19, at=(0.22, -0.305, 0.32)))
+door = shadow(box(0.18, 0.05, 0.32, z0=0.08, at=(-0.06, -0.31, 0)))
 
-# The gables: the wall carried up into the roof, with a king post on each.
-_gable = extrude2d([(-0.33, 0), (0.33, 0), (0, 0.36)], -0.44, 0.44)
-gables = _gable | rot(90, 0, 90) | move(0, 0, 0.52)
-  | mat("plaster", color=(0.91, 0.86, 0.76))
-kingposts = timber(box(0.025, 0.04, 0.30, at=[(-0.45, 0, 0.66), (0.45, 0, 0.66)]))
+# The roof: five courses a side, each lapping the one below, and a scatter of
+# darker tiles standing a little proud, so the slope reads as laid by hand.
+_r0 = extrude2d([(0, 1.045), (0.123, 0.9073), (0.123, 0.9553), (0, 1.094)], -0.540, 0.540) | rot(90, 0, 90)
+_r1 = extrude2d([(0.105, 0.8843), (0.228, 0.759), (0.228, 0.807), (0.105, 0.9333)], -0.550, 0.550) | rot(90, 0, 90)
+_r2 = extrude2d([(0.21, 0.736), (0.333, 0.626), (0.333, 0.674), (0.21, 0.785)], -0.550, 0.550) | rot(90, 0, 90)
+_r3 = extrude2d([(0.315, 0.603), (0.438, 0.5133), (0.438, 0.5613), (0.315, 0.652)], -0.560, 0.560) | rot(90, 0, 90)
+_r4 = extrude2d([(0.42, 0.4903), (0.543, 0.438), (0.543, 0.486), (0.42, 0.5393)], -0.570, 0.570) | rot(90, 0, 90)
+_s = _r0 | add(_r1) | add(_r2) | add(_r3) | add(_r4)
+roof = tile(_s | add(_s | mirror(y)))
+_t0 = extrude2d([(0, 1.045), (0.1262, 0.9073), (0.1262, 0.9633), (0, 1.102)], 0, 0.12) | rot(90, 0, 90)
+_t1 = extrude2d([(0.105, 0.8843), (0.2312, 0.759), (0.2312, 0.815), (0.105, 0.9413)], 0, 0.12) | rot(90, 0, 90)
+_t2 = extrude2d([(0.21, 0.736), (0.3362, 0.626), (0.3362, 0.682), (0.21, 0.793)], 0, 0.12) | rot(90, 0, 90)
+_t3 = extrude2d([(0.315, 0.603), (0.4412, 0.5133), (0.4412, 0.5693), (0.315, 0.66)], 0, 0.12) | rot(90, 0, 90)
+_t4 = extrude2d([(0.42, 0.4903), (0.5462, 0.438), (0.5462, 0.494), (0.42, 0.5473)], 0, 0.12) | rot(90, 0, 90)
+_back = _t0 | move(0.12, 0, 0) | add(_t1 | move(-0.42, 0, 0)) | add(_t1 | move(0.36, 0, 0)) | add(_t2 | move(-0.05, 0, 0)) | add(_t3 | move(-0.3, 0, 0)) | add(_t3 | move(0.2, 0, 0)) | add(_t4 | move(0.4, 0, 0)) | add(_t4 | move(-0.14, 0, 0))
+_front = _t0 | move(-0.37, 0, 0) | add(_t1 | move(0.05, 0, 0)) | add(_t1 | move(-0.2, 0, 0)) | add(_t2 | move(0.33, 0, 0)) | add(_t2 | move(-0.45, 0, 0)) | add(_t3 | move(-0.1, 0, 0)) | add(_t3 | move(0.42, 0, 0)) | add(_t4 | move(-0.36, 0, 0)) | add(_t4 | move(0.12, 0, 0))
+roof_b = tile_b(_back | add(_front | mirror(y)))
+ridge = tile(cyl(0.042, 1.12, segs=6, axis=x, at=(0, 0, 1.09)))
+knobs = tile_b(cyl(0.062, 0.05, segs=8, axis=x, at=[(-0.56, 0, 1.095), (0.56, 0, 1.095)]))
 
-# The roof: a chevron slab, extruded along the ridge and longer than the walls.
-_chevron = extrude2d(
-  [(-0.47, -0.07), (0, 0.44), (0.47, -0.07), (0.47, -0.01), (0, 0.50), (-0.47, -0.01)],
-  -0.52, 0.52)
-roof = _chevron | rot(90, 0, 90) | move(0, 0, 0.52)
-  | mat("team", color=(1, 1, 1))
-ridge = timber(box(1.08, 0.07, 0.05, at=(0, 0, 1.015)))
-
-chimney = box(0.13, 0.13, 0.42, at=(0.24, 0.14, 0.86))
-  | mat("stone", color=(0.58, 0.56, 0.50))
-pot = box(0.17, 0.17, 0.04, at=(0.24, 0.14, 1.08))
-  | mat("stone_dark", color=(0.45, 0.43, 0.39))
-
-door = dark(box(0.17, 0.03, 0.30, at=(-0.14, -0.325, 0.23)))
-lintel = timber(box(0.23, 0.04, 0.04, at=(-0.14, -0.33, 0.40)))
-windows = dark(box(0.15, 0.03, 0.13, at=[(0.22, -0.32, 0.36), (-0.2, 0.32, 0.36), (0.2, 0.32, 0.36)]))
-sills = timber(box(0.19, 0.045, 0.025, at=[(0.22, -0.325, 0.285), (-0.2, 0.325, 0.285), (0.2, 0.325, 0.285)]))
-
-# The banner hangs from a bracket by the door.
-bracket = timber(box(0.025, 0.16, 0.025, at=(0.40, -0.40, 0.47)))
-banner = extrude2d([(0, 0), (0.13, 0), (0.13, -0.24), (0.065, -0.18), (0, -0.24)], -0.008, 0.008)
-  | rot(90, 0, 90)
-  | move(0.40, -0.47, 0.46)
-  | mat("team", color=(1, 1, 1))
+chimney = stone(box(0.14, 0.14, 0.5, at=(0.26, 0.15, 0.95)))
+pot = stone(box(0.19, 0.19, 0.055, at=(0.26, 0.15, 1.21)))

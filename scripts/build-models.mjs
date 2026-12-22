@@ -22,7 +22,8 @@
  *   `COLOR_0`. glTF's `baseColorFactor` is linear and so is three's working
  *   space, so the number is copied, not converted.
  * - **The side's colour is a mask.** A material named `team` is the owner's
- *   outright (`_TEAM` = 1); `team35` is 35% the owner's. Everything else is 0.
+ *   outright (`_TEAM` = 1); `team35` is 35% the owner's; a suffix (`team_b`)
+ *   is a second shade of the same. Everything else is 0.
  * - **Normals by crease angle**, so a round tower is round and a merlon has
  *   edges, from the same triangles.
  * - **Ambient occlusion in the vertex colours.** The game lights these with one
@@ -59,21 +60,21 @@ const HULLYEAH = "hullyeah-3d@0.4.0";
  * is why it gets a tenth of the triangles.
  */
 const MODELS = [
-  { name: "hut", file: "hut.forma", budget: 320, crease: 40 },
-  { name: "house", file: "house.forma", budget: 420, crease: 40 },
-  { name: "keep", file: "keep.forma", budget: 440, crease: 40 },
+  { name: "hut", file: "hut.forma", budget: 520, crease: 40 },
+  { name: "house", file: "house.forma", budget: 1150, crease: 40 },
+  { name: "keep", file: "keep.forma", budget: 540, crease: 40 },
   { name: "wall", file: "wall.forma", budget: 130, crease: 40 },
   // A compound, authored at its own size and brought down to the footprint
   // `vegetation.ts` rings the outer buildings around.
-  { name: "citadel", file: "citadel.forma", budget: 1800, crease: 40, scale: 0.8 },
+  { name: "citadel", file: "citadel.forma", budget: 2000, crease: 40, scale: 0.8 },
   { name: "magnet", file: "magnet.forma", budget: 220, crease: 40 },
   // The flora, two variants a species. Drawn by the thousand (`MAX_CONIFERS`
   // and its siblings in `vegetation.ts`), so these are the budgets that matter:
   // a triangle here is up to 4,000 on the planet.
   { name: "conifer-a", file: "conifer-a.forma", budget: 90, crease: 35 },
   { name: "conifer-b", file: "conifer-b.forma", budget: 90, crease: 35 },
-  { name: "broadleaf-a", file: "broadleaf-a.forma", budget: 210, crease: 25 },
-  { name: "broadleaf-b", file: "broadleaf-b.forma", budget: 210, crease: 25 },
+  { name: "broadleaf-a", file: "broadleaf-a.forma", budget: 310, crease: 60 },
+  { name: "broadleaf-b", file: "broadleaf-b.forma", budget: 310, crease: 60 },
   { name: "palm-a", file: "palm-a.forma", budget: 190, crease: 30 },
   { name: "palm-b", file: "palm-b.forma", budget: 190, crease: 30 },
   { name: "scrub-a", file: "scrub-a.forma", budget: 48, crease: 0 },
@@ -225,7 +226,7 @@ function soup(glb, fallbackColour) {
         const base = material?.pbrMetallicRoughness?.baseColorFactor;
         const colour = fallbackColour ?? (base ? base.slice(0, 3) : [1, 1, 1]);
         const name = material?.name ?? "";
-        const teamMatch = /^team(\d*)$/.exec(name);
+        const teamMatch = /^team(\d*)(?:_\w+)?$/.exec(name);
         const team = teamMatch ? (teamMatch[1] ? Number(teamMatch[1]) / 100 : 1) : 0;
         for (let t = 0; t + 2 < index.length; t += 3) {
           const order = det < 0 ? [0, 2, 1] : [0, 1, 2];

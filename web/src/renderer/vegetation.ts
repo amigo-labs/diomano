@@ -79,6 +79,8 @@ const MAX_SCRUB = 4000;
 const MAX_BLOCKS = 2048;
 const MAX_WALKERS = 1024;
 const MAX_PICKUPS = 32;
+/** How far from a settlement's centre its people stand, in cells: clear of its eaves. */
+const DOORSTEP = 0.8;
 /**
  * Boulders, across the three models of the kit. A planet is mostly rock and
  * most of it is under the sea; a grown archipelago shows a few thousand rock
@@ -141,19 +143,32 @@ const WALKER_CHAMPION = 1 << 2;
  *
  * The model carries no rig — a thousand skinned meshes is not a budget this
  * project has — so the walk cycle is a vertex-shader rotation about these
- * heights, and the limbs are read back out of the geometry by comparing each
- * vertex against them. Move a joint in the generator without moving it here and
- * an arm will swing as a torso.
- *
- * Reading limbs from *positions* rather than from an attribute the generator
- * writes is deliberate: it means any humanoid in a roughly upright pose can
- * replace `villager.glb` by being dropped in its place, which is what keeps the
- * door open to a downloaded CC0 character.
+ * heights. Our own figure says per vertex which limb it is (`_LIMB`), so its
+ * smock can hang past the hip without walking off with the legs. A figure that
+ * does not say is split by these numbers (`limbsFromPosition`), which is what
+ * lets any upright humanoid be dropped in place of `villager.glb`.
  */
 const FIGURE = { hip: 0.46, shoulder: 0.7, torsoHalfWidth: 0.115 } as const;
 
 /** Limb ids, as the vertex shader reads them. */
 const LIMB = { body: 0, armLeft: 1, armRight: 2, legLeft: 3, legRight: 4 } as const;
+
+/** Guess each vertex's limb from where it is, for a figure that does not say. */
+function limbsFromPosition(geometry: THREE.BufferGeometry): void {
+  const position = geometry.getAttribute("position");
+  const limbs = new Float32Array(position.count);
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    // Order matters: a leg is decided by height alone, an arm needs height
+    // *and* being outboard of the torso, or the chest swings with the arms.
+    if (y < FIGURE.hip) limbs[i] = x < 0 ? LIMB.legLeft : LIMB.legRight;
+    else if (y < FIGURE.shoulder && Math.abs(x) > FIGURE.torsoHalfWidth) {
+      limbs[i] = x < 0 ? LIMB.armLeft : LIMB.armRight;
+    } else limbs[i] = LIMB.body;
+  }
+  geometry.setAttribute("limb", new THREE.BufferAttribute(limbs, 1));
+}
 
 export interface Vegetation {
   readonly group: THREE.Group;
@@ -321,11 +336,10 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
    * back in, to read a file whose entire content is two float arrays. See
    * `geometry.ts` for the whole argument.
    *
-   * The limb attribute is computed here rather than read from the file, so the
-   * file stays a plain glTF that anything can produce — see `FIGURE`. Colour
-   * and team mask *are* read from it when it has them (`COLOR_0`, `_TEAM`); a
-   * replacement figure without them is drawn white and tinted all over, which
-   * is how every figure was drawn before the mask.
+   * Limbs, colour and team mask are read from the file when it has them
+   * (`_LIMB`, `COLOR_0`, `_TEAM`). A replacement figure without them has its
+   * limbs worked out from vertex positions and is drawn white and tinted all
+   * over, so it can be a plain glTF that anything can produce.
    */
   const loadFigure = async (): Promise<void> => {
     // Two figures from the same generator: the detailed one at tier 2, the
@@ -336,20 +350,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
     if (!response.ok) throw new Error(`${file}: ${response.status}`);
     const geometry = readGlb(await response.arrayBuffer());
 
-    const position = geometry.getAttribute("position");
-    const limbs = new Float32Array(position.count);
-    for (let i = 0; i < position.count; i++) {
-      const x = position.getX(i);
-      const y = position.getY(i);
-      // Order matters: a leg is decided by height alone, an arm needs height
-      // *and* being outboard of the torso, or the chest swings with the arms.
-      if (y < FIGURE.hip) limbs[i] = x < 0 ? LIMB.legLeft : LIMB.legRight;
-      else if (y < FIGURE.shoulder && Math.abs(x) > FIGURE.torsoHalfWidth) {
-        limbs[i] = x < 0 ? LIMB.armLeft : LIMB.armRight;
-      } else limbs[i] = LIMB.body;
-    }
-    geometry.setAttribute("limb", new THREE.BufferAttribute(limbs, 1));
-
+    if (!geometry.hasAttribute("limb")) limbsFromPosition(geometry);
     geometry.setAttribute("walk", walkPhase);
     geometry.setAttribute("rank", walkRank);
     figureAttributes(geometry, 1);
@@ -782,7 +783,8 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
           fromY: wy,
           toX: wx,
           toY: wy,
-          heading: 0,
+          // Until it walks, each looks its own way.
+          heading: hash01(p.face, p.id % 251, p.id % 241, 6) * Math.PI * 2,
           phase: 0,
           moving: false,
           scale: 0,
@@ -812,8 +814,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
       // hundredth is real movement rather than a settling offset.
       f.moving = !crossed && travelled > 0.01;
       if (f.moving) {
-        // Face coordinates are the tangent frame `cellDirectionInto` builds
-        // from, so an angle in them is an angle about the surface normal.
+        // An angle in face coordinates; `stand` turns it into a direction.
         f.heading = Math.atan2(dx, dy);
         f.phase = (f.phase + travelled * STRIDE_PER_CELL) % 1;
       }
@@ -824,7 +825,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
       // than a capsule: at the capsule's own height the figure read as a
       // scratch, and at the range this game is played from a walker has to
       // survive being a dozen pixels tall standing next to a house.
-      f.scale = cellScale * (champion ? 1.9 : leader ? 1.6 : 1.25);
+      f.scale = cellScale * (champion ? 1.6 : leader ? 1.25 : 1.0);
       f.r = colour.r;
       f.g = colour.g;
       f.b = colour.b;
@@ -838,17 +839,94 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
     }
   };
 
+  /** The cells that carry a settlement's centre, as `face * N * N + y * N + x`. */
+  const doorsteps = new Set<number>();
+  const aside: [number, number] = [0, 0];
+  /**
+   * Where a figure at `(wx, wy)` is drawn, into `aside`: beside a settlement's
+   * middle building rather than inside it. The simulation gathers a town's
+   * people on its centre cell, and that is where the building stands, so they
+   * used to stick out of the roof. Each has a side of its own (`id`) and the
+   * step grows with nearness, so one who walks through goes round without a
+   * jump. Drawing only: nothing here is read back.
+   */
+  const stepAside = (id: number, face: number, wx: number, wy: number): void => {
+    aside[0] = wx;
+    aside[1] = wy;
+    const cx = Math.floor(wx);
+    const cy = Math.floor(wy);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const x = cx + dx;
+        const y = cy + dy;
+        if (x < 0 || y < 0 || x >= sim.N || y >= sim.N) continue;
+        if (!doorsteps.has((face * sim.N + y) * sim.N + x)) continue;
+        const away = Math.hypot(wx - x - 0.5, wy - y - 0.5) / DOORSTEP;
+        if (away >= 1.5) continue;
+        const near = 1 - Math.max(0, away - 0.5);
+        const angle = hash01(face, id % 251, id % 241, 5) * Math.PI * 2;
+        aside[0] = onFace(wx + Math.cos(angle) * DOORSTEP * near);
+        aside[1] = onFace(wy + Math.sin(angle) * DOORSTEP * near);
+        return;
+      }
+    }
+  };
+
+  const ahead = new THREE.Vector3();
+  const across = new THREE.Vector3();
+  const basis = new THREE.Matrix4();
+  /**
+   * Stand walker `slot` at `dir` — the surface normal at `(wx, wy)` — looking
+   * along `heading` in the face's own coordinates.
+   *
+   * `place` cannot do this: it turns about the normal from whatever zero
+   * `setFromUnitVectors` left, which points a different way at every spot on
+   * the sphere. Good enough for a tree; a person has a face, and would walk
+   * sideways. So the way ahead is measured, a little further along the cell
+   * grid, and the figure (which looks along -Z) is turned to it.
+   */
+  const stand = (
+    slot: number,
+    face: number,
+    wx: number,
+    wy: number,
+    scale: number,
+    heading: number,
+  ): void => {
+    const step = 0.25;
+    cellDirectionInto(
+      ahead,
+      face,
+      wx + Math.sin(heading) * step,
+      wy + Math.cos(heading) * step,
+      sim.N,
+    );
+    // Back along the ground, then square to the normal: the model's +Z.
+    ahead.subVectors(dir, ahead).addScaledVector(dir, -ahead.dot(dir)).normalize();
+    across.crossVectors(dir, ahead);
+    dummy.position.copy(dir).multiplyScalar(surfaceAt(face, wx, wy));
+    dummy.quaternion.setFromRotationMatrix(basis.makeBasis(across, dir, ahead));
+    dummy.scale.setScalar(scale);
+    dummy.updateMatrix();
+    walkers.setMatrixAt(slot, dummy.matrix);
+  };
+
   /** Write the instance transforms for this *frame*, between two ticks. */
   const drawWalkers = (alpha: number): void => {
     let k = 0;
-    for (const f of figures.values()) {
+    for (const [id, f] of figures) {
       if (k >= MAX_WALKERS) break;
       // Sub-cell position: the simulation moves a point in Q16.16 and the
       // renderer draws a figure around it (§4.5). This reads, never writes.
-      const wx = onFace(f.fromX + (f.toX - f.fromX) * alpha);
-      const wy = onFace(f.fromY + (f.toY - f.fromY) * alpha);
+      stepAside(
+        id,
+        f.face,
+        onFace(f.fromX + (f.toX - f.fromX) * alpha),
+        onFace(f.fromY + (f.toY - f.fromY) * alpha),
+      );
+      const [wx, wy] = aside;
       cellDirectionInto(dir, f.face, wx, wy, sim.N);
-      place(walkers, k, surfaceAt(f.face, wx, wy), f.scale, f.heading);
+      stand(k, f.face, wx, wy, f.scale, f.heading);
       walkers.instanceColor?.setXYZ(k, f.r, f.g, f.b);
       walkRank.setX(k, f.rank);
       // The walk cycle's per-instance phase. Negative means standing, which is
@@ -884,6 +962,8 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
       // The figures move between ticks; nothing else does.
       if (tick !== builtAt) {
         builtAt = tick;
+        doorsteps.clear();
+        for (const s of sim.settlements()) doorsteps.add((s.face * sim.N + s.y) * sim.N + s.x);
         trackWalkers();
       }
       drawWalkers(Math.min(Math.max(alpha, 0), 1));
@@ -929,8 +1009,8 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
         const outer = s.tier >= 3 ? HOUSE : HUT;
         // The citadel is a compound about half again a keep's width, drawn a
         // little smaller per unit, and the ring stands back from its towers.
-        const centreScale = centre === CITADEL ? 0.5 : 0.62;
-        const ringFrom = centre === CITADEL ? 0.95 : 0.8;
+        const centreScale = centre === CITADEL ? 0.62 : 0.85;
+        const ringFrom = centre === CITADEL ? 1.0 : 0.95;
         const ringDepth = centre === CITADEL ? 0.4 : 0.5;
         for (let k = 0; k < blocks; k++) {
           // The first block sits on the centre; the rest ring it, so a tier
@@ -941,7 +1021,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
           const fy = onFace(s.y + 0.5 + Math.sin(angle) * spread);
           cellDirectionInto(dir, s.face, fx, fy, sim.N);
           const scale =
-            cellScale * (k === 0 ? centreScale : 0.38 + hash01(s.face, s.x, s.y, k) * 0.14);
+            cellScale * (k === 0 ? centreScale : 0.48 + hash01(s.face, s.x, s.y, k) * 0.14);
           erect(k === 0 ? centre : outer, surfaceAt(s.face, fx, fy), scale, angle);
         }
         // A citadel gets a wall: eight segments laid tangentially around the
@@ -1284,7 +1364,7 @@ function walkerMaterial(view: View): THREE.MeshLambertMaterial {
       float dioRim = pow(1.0 - max(dot(normalize(vNormal), dioView), 0.0), 2.0);
       float dioChampion = step(1.5, vDioRank);
       float dioLeader = step(0.5, vDioRank) * (1.0 - dioChampion);
-      vec3 dioRimColour = vec3(0.55);
+      vec3 dioRimColour = vec3(0.3);
       dioRimColour = mix(dioRimColour, ${glsl(LEADER_ACCENT)} * 0.95, dioLeader);
       dioRimColour = mix(dioRimColour, ${glsl(CHAMPION_ACCENT)} * 1.6, dioChampion);
       outgoingLight += dioRim * dioRimColour;
@@ -1326,8 +1406,7 @@ function figureAttributes(geometry: THREE.BufferGeometry, team: number): void {
  * pixels tall most of the time — so the limbs swing about hard-coded joint
  * heights instead, and the whole population stays one instanced draw call.
  *
- * `limb` comes from `vegetation.ts`, which derives it from vertex positions at
- * load so the model file itself stays a plain glTF. `walk` is per instance: its
+ * `limb` comes with the figure (`_LIMB`), or from `limbsFromPosition`. `walk` is per instance: its
  * fractional part is the phase, so figures do not march in step, and its sign
  * carries whether this one is moving at all — a standing figure must not
  * pedal on the spot.

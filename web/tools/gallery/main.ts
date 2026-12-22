@@ -177,7 +177,9 @@ async function build(): Promise<void> {
         place(props.pickup, pickupMaterial(), pickupColour(POWER.CHAMPION), 0.45, 0.6);
       else cursor += 1;
       place(props.magnet, teamLambert(props.magnet, 0xffffff), side(MAGNET_TEAM));
-      place(figure, teamLambert(figure, 0xffffff), side(WALKER_TEAM), 1.4);
+      // The first side from behind, the second turned round, to show the face.
+      const person = player === 0 ? figure : figure.clone().rotateY(Math.PI);
+      place(person, teamLambert(person, 0xffffff), side(WALKER_TEAM), 1.4);
       row += 1;
     }
   }
