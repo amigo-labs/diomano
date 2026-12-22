@@ -824,7 +824,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
       // than a capsule: at the capsule's own height the figure read as a
       // scratch, and at the range this game is played from a walker has to
       // survive being a dozen pixels tall standing next to a house.
-      f.scale = cellScale * (champion ? 1.5 : leader ? 1.25 : 0.95);
+      f.scale = cellScale * (champion ? 1.9 : leader ? 1.6 : 1.25);
       f.r = colour.r;
       f.g = colour.g;
       f.b = colour.b;
@@ -929,8 +929,8 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
         const outer = s.tier >= 3 ? HOUSE : HUT;
         // The citadel is a compound about half again a keep's width, drawn a
         // little smaller per unit, and the ring stands back from its towers.
-        const centreScale = centre === CITADEL ? 0.36 : 0.42;
-        const ringFrom = centre === CITADEL ? 0.68 : 0.55;
+        const centreScale = centre === CITADEL ? 0.5 : 0.62;
+        const ringFrom = centre === CITADEL ? 0.95 : 0.8;
         const ringDepth = centre === CITADEL ? 0.4 : 0.5;
         for (let k = 0; k < blocks; k++) {
           // The first block sits on the centre; the rest ring it, so a tier
@@ -941,7 +941,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
           const fy = onFace(s.y + 0.5 + Math.sin(angle) * spread);
           cellDirectionInto(dir, s.face, fx, fy, sim.N);
           const scale =
-            cellScale * (k === 0 ? centreScale : 0.26 + hash01(s.face, s.x, s.y, k) * 0.12);
+            cellScale * (k === 0 ? centreScale : 0.38 + hash01(s.face, s.x, s.y, k) * 0.14);
           erect(k === 0 ? centre : outer, surfaceAt(s.face, fx, fy), scale, angle);
         }
         // A citadel gets a wall: eight segments laid tangentially around the
@@ -949,10 +949,10 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
         if (blocks >= 5) {
           for (let k = 0; k < 8; k++) {
             const angle = (k / 8) * Math.PI * 2;
-            const fx = onFace(s.x + 0.5 + Math.cos(angle) * 1.25);
-            const fy = onFace(s.y + 0.5 + Math.sin(angle) * 1.25);
+            const fx = onFace(s.x + 0.5 + Math.cos(angle) * 1.65);
+            const fy = onFace(s.y + 0.5 + Math.sin(angle) * 1.65);
             cellDirectionInto(dir, s.face, fx, fy, sim.N);
-            erect(WALL, surfaceAt(s.face, fx, fy), cellScale * 0.9, angle + Math.PI / 2);
+            erect(WALL, surfaceAt(s.face, fx, fy), cellScale * 1.2, angle + Math.PI / 2);
           }
         }
       }

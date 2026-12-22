@@ -39,7 +39,7 @@
  * # The tide telegraph lives here
  *
  * §5.5 requires the wave to be legible before it lands and §8 forbids a HUD, so
- * the warning is atmospheric: during the telegraph phase the rim reddens and
+ * the warning is atmospheric: during the telegraph phase the rim darkens and
  * thickens, and the sun dims. Combined with the sea visibly drawing back off
  * every shore (`tide.rs`), a player can tell a wave is coming without a single
  * UI element — which is the acceptance criterion, stated as a criterion.
@@ -55,12 +55,12 @@ const TIDE_TELEGRAPH = 1;
 const TIDE_IMPACT = 2;
 
 /**
- * How long the sky takes to redden before a wave lands, in ticks.
+ * How long the sky takes to turn before a wave lands, in ticks.
  *
  * A *render* ramp, not a mirror of the manifest's `telegraph_ticks`: the sky
  * should turn over about ten seconds however long the warning itself is, and a
  * copy of the manifest value here would be one more number to keep in step with
- * the simulation for no gain. A telegraph shorter than this simply reddens from
+ * the simulation for no gain. A telegraph shorter than this simply turns from
  * part-way up, which is the honest reading of "less warning".
  *
  * Shared with `audio/ambience.ts`, whose wind rises on the same ramp so picture
@@ -160,7 +160,7 @@ export const SKY_GLSL = /* glsl */ `
   // Optical depth of one vertical air column — the haze looking straight down at
   // the ground beneath the camera. Deliberately almost nothing: half a percent.
   const float DIO_HAZE = 0.0055;
-  // Thickened for the tide telegraph (§5.5), along with the reddening below.
+  // Thickened for the tide telegraph (§5.5), along with the squall below.
   const float DIO_HAZE_WARNING = 0.009;
   /**
    * Contrast between the vertical column and the grazing one. This is the one
@@ -192,8 +192,9 @@ export const SKY_GLSL = /* glsl */ `
   const vec3 DIO_SKY_BLUE = vec3(0.26, 0.48, 1.00);
   // The warm forward-scatter halo you get looking *through* air towards the sun.
   const vec3 DIO_SKY_SUN = vec3(1.00, 0.76, 0.48);
-  // Tide telegraph. The whole sky reddens, not just the rim (§5.5, §8).
-  const vec3 DIO_SKY_WARNING = vec3(1.00, 0.38, 0.22);
+  // Tide telegraph. The whole sky goes the grey-green of a squall, not just
+  // the rim (§5.5, §8); the background does the same in sky.ts.
+  const vec3 DIO_SKY_WARNING = vec3(0.34, 0.46, 0.42);
 
   /**
    * Air column along a ray leaving the surface at cos(zenith angle) = c,
@@ -218,7 +219,7 @@ export const SKY_GLSL = /* glsl */ `
    * column of air and lost its blue on the way, so the band along the
    * terminator is lit amber rather than by the noon white that used to reach
    * all the way to the dark. One ramp for the ground, the sea, the clouds and
-   * the things standing on the ground, so they redden together.
+   * the things standing on the ground, so they turn together.
    */
   vec3 dioSunColour(float mu) {
     float high = smoothstep(-0.02, 0.42, mu);
@@ -335,11 +336,8 @@ const FRAGMENT_SHADER = /* glsl */ `
     if (offPlanet <= 0.001) discard;
     // Closest approach: the lowest point of the ray, where nearly all of its
     // scattering happens and the only place worth asking about the sun. Clamped
-    // to the ray rather than the line — for every fragment this shell actually
-    // rasterises the closest approach is in front of the eye, but the same
-    // expression in the starfield is not so lucky (see makeStarfield), and two
-    // copies of one calculation that disagree about their domain is how that
-    // kind of bug gets to live in only one of them.
+    // to the ray rather than the line, though for every fragment this shell
+    // actually rasterises the closest approach is in front of the eye.
     float t = max(-dot(uCameraPosition, d), 0.0);
     vec3 graze = uCameraPosition + d * t;
     float h = length(graze) - 1.0;
@@ -356,7 +354,11 @@ const FRAGMENT_SHADER = /* glsl */ `
     // Additive against black space is identical to compositing over it, so this
     // is the same operator the terrain uses, not an approximation of it.
     vec3 colour = dioAirColour(d, normalize(graze), uSunDirection, uWarning);
-    gl_FragColor = vec4(colour * cover * offPlanet, 1.0);
+    //
+    // Additive over a *day* sky, though, it only has the headroom that sky
+    // leaves: at full strength the limb burned out to white. A third of it is
+    // a bright edge, which is what air does to a planet seen in daylight.
+    gl_FragColor = vec4(colour * cover * offPlanet * 0.34, 1.0);
   }
 `;
 
@@ -400,14 +402,14 @@ export function createAtmosphere(view: View, tier: QualityTier): Atmosphere {
   // live here and follow the same vector the shaders read. Two lights that
   // disagree about where the sun is would be very hard to see and impossible to
   // reason about.
-  const sun = new THREE.DirectionalLight(0xfff2dd, 2.4);
+  const sun = new THREE.DirectionalLight(0xfff0d8, 2.2);
   // Brighter and less saturated than it was. These two lights reach only the
   // Lambert instanced meshes — trees, settlements, walkers — and at
   // 0x2c3d58 * 1.2 against a dark albedo every face pointing away from the sun
   // came out effectively black, so a forest read as green-and-black shards
   // rather than as lit geometry. The terrain does its own sky bounce and is
   // unaffected either way.
-  const fill = new THREE.AmbientLight(0x54648c, 1.9);
+  const fill = new THREE.AmbientLight(0x9db4cc, 1.2);
   group.add(sun, fill);
 
   // Cloud shell (§7.3 tier 2). A scrolling noise sphere just above the terrain;
@@ -504,11 +506,6 @@ export function createAtmosphere(view: View, tier: QualityTier): Atmosphere {
   clouds.visible = tier >= 2;
   group.add(clouds);
 
-  // Space behind the planet. A pure black background makes the limb read as a
-  // cut-out; a faint starfield gives the curvature something to be silhouetted
-  // against. Procedural, like everything else (§7.5).
-  group.add(makeStarfield(view));
-
   return {
     group,
     sunDirection,
@@ -526,7 +523,7 @@ export function createAtmosphere(view: View, tier: QualityTier): Atmosphere {
         warning = 1;
       }
       // Written here and read by every ground shader through `view`: the sky
-      // reddens and thickens as one thing, because it is one thing.
+      // darkens and thickens as one thing, because it is one thing.
       view.warning.value = warning;
       // The water's half of the same event. The signed offset is the sea level
       // itself, so this is 0 while the sea is drawn back (negative) and 1 at the
@@ -536,94 +533,9 @@ export function createAtmosphere(view: View, tier: QualityTier): Atmosphere {
       const peak = tideStrength > 0 ? tideOffset / tideStrength : 0;
       view.surge.value = Math.min(Math.max(Math.max(peak, warning * 0.3), 0), 1);
       sun.position.copy(sunDirection).multiplyScalar(10);
-      // The sun dims as the sky reddens, which is the other half of the tide's
+      // The sun dims as the squall comes up, which is the other half of the tide's
       // no-UI warning.
-      sun.intensity = 2.4 - warning * 0.9;
+      sun.intensity = 2.2 - warning * 0.8;
     },
   };
-}
-
-function makeStarfield(view: View): THREE.Points {
-  const count = 900;
-  const positions = new Float32Array(count * 3);
-  const sizes = new Float32Array(count);
-  // A fixed seed: the sky is part of the world, and a sky that reshuffles on
-  // every reload is a distraction rather than a backdrop. This PRNG is render
-  // side and deliberately unconnected to the simulation PRNG (§10).
-  let s = 0x2f6e2b1;
-  const rand = (): number => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-  for (let i = 0; i < count; i++) {
-    // Uniform on the sphere, not uniform in (theta, phi) — otherwise the poles
-    // acquire visible clusters.
-    const u = rand() * 2 - 1;
-    const theta = rand() * Math.PI * 2;
-    const r = Math.sqrt(1 - u * u);
-    const d = 40;
-    positions[i * 3] = Math.cos(theta) * r * d;
-    positions[i * 3 + 1] = u * d;
-    positions[i * 3 + 2] = Math.sin(theta) * r * d;
-    sizes[i] = 0.05 + rand() * 0.16;
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("size", new THREE.BufferAttribute(sizes, 1));
-  const material = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    uniforms: {
-      uCameraPosition: view.cameraPosition,
-      uWarning: view.warning,
-    },
-    vertexShader: /* glsl */ `
-      attribute float size;
-      varying float vSize;
-      varying float vClear;
-      uniform vec3 uCameraPosition;
-      uniform float uWarning;
-      ${SKY_GLSL}
-      void main() {
-        vSize = size;
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        // Stars seen through the limb are seen through the whole tangent column
-        // of air, and air that is bright enough to be a sky is opaque enough to
-        // hide them. Without this the glow band has stars *in* it, which is the
-        // one detail that gives away that the sky is a decal over space rather
-        // than something between the eye and it.
-        vec3 d = normalize(world.xyz - uCameraPosition);
-        // Clamped to the ray, and this one matters: half the sky is in
-        // directions pointing *away* from the planet, and for those the closest
-        // approach of the infinite line lies behind the eye — down at the
-        // planet's own altitude. Unclamped, every star overhead was dimmed by
-        // the whole tangent column, which is the one part of the sky that has no
-        // air in front of it at all. Where the closest approach is behind the
-        // camera the nearest air on the ray is the camera's own altitude, which
-        // is what t = 0 gives.
-        float t = max(-dot(uCameraPosition, d), 0.0);
-        float h = length(uCameraPosition + d * t) - 1.0;
-        float tau = mix(DIO_HAZE, DIO_HAZE_WARNING, uWarning)
-                  * dioColumn(0.0) * exp(-max(h, 0.0) / DIO_SKY_HEIGHT);
-        vClear = exp(-tau);
-        gl_PointSize = size * 12.0;
-        gl_Position = projectionMatrix * viewMatrix * world;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      precision mediump float;
-      varying float vSize;
-      varying float vClear;
-      void main() {
-        float d = length(gl_PointCoord - 0.5) * 2.0;
-        float a = smoothstep(1.0, 0.0, d) * vSize * 4.0 * vClear;
-        gl_FragColor = vec4(vec3(0.85, 0.9, 1.0) * a, a);
-      }
-    `,
-  });
-  const points = new THREE.Points(geometry, material);
-  points.renderOrder = -1;
-  points.frustumCulled = false;
-  return points;
 }

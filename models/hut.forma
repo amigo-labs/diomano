@@ -1,6 +1,6 @@
 # A round wattle hut: a stone footing, a plastered wall, a door in a timber
-# frame, a window, thatch in two courses, and the side's colour twice — a dyed
-# cap on the thatch for the view from above, a pennant for the view from the
+# frame, a window, thatch in two courses, and the side's colour twice — the
+# upper course dyed for the view from above, a pennant for the view from the
 # side. Z is up and -Y is the front; one unit is the footprint.
 
 footing = cyl(0.42, 0.07, segs=12, z0=0)
@@ -22,9 +22,9 @@ window = box(0.05, 0.11, 0.1, at=(0.365, 0, 0.29))
 eave = cone(0.60, 0.33, 0.20, segs=12, z0=0.40)
   | mat("thatch", color=(0.79, 0.66, 0.42))
 thatch = cone(0.40, 0.10, 0.26, segs=12, z0=0.56)
-  | mat("thatch_dark", color=(0.70, 0.57, 0.35))
-cap = cone(0.21, 0.03, 0.16, segs=12, z0=0.76)
   | mat("team", color=(1, 1, 1))
+cap = cone(0.12, 0.03, 0.10, segs=12, z0=0.81)
+  | mat("thatch_dark", color=(0.70, 0.57, 0.35))
 
 pole = cyl(0.016, 0.42, segs=5, z0=0.88)
   | mat("timber", color=(0.43, 0.30, 0.19))

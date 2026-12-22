@@ -236,6 +236,7 @@ impl Opts {
                     o.profiles = match name.as_str() {
                         "idle" => vec![Profile::Idle],
                         "scripted" => vec![Profile::Scripted],
+                        "novice" => vec![Profile::Novice],
                         "all" => vec![Profile::Idle, Profile::Scripted],
                         "mirror" => mirror_profiles(),
                         _ => return Err(format!("unknown profile `{name}`\n\n{USAGE}")),
@@ -747,6 +748,7 @@ fn write_log(spec: &LogSpec) -> String {
     let _ = writeln!(log, "ai {}", u8::from(spec.ai));
     let _ = writeln!(log, "endless {}", u8::from(spec.endless));
     let _ = writeln!(log, "land_bridge {}", u8::from(spec.land_bridge));
+    let _ = writeln!(log, "reef {}", MapConfig::DEFAULT.reef);
     let _ = writeln!(log, "waves {}", spec.tide.waves);
     let _ = writeln!(log, "telegraph_ticks {}", spec.tide.telegraph);
     let _ = writeln!(log, "impact_ticks {}", spec.tide.impact);
@@ -934,6 +936,10 @@ enum Profile {
     /// `demo_script`, one-sided and without the world-ending verbs: a player
     /// who digs, builds a plateau and moves the magnet, without playing well.
     Scripted,
+    /// Someone in their first match who does what the hints say and nothing
+    /// else: raise the home coast, fetch earth elsewhere, repeat. No powers,
+    /// no magnet. If this loses to easy, the lesson teaches losing.
+    Novice,
     /// Both sides scripted: player 0 plays `(level, style)` `a`, player 1 `b`.
     /// The instrument for "easy to learn, hard to master": if the better
     /// opponent does not beat the worse one, skill is not what wins.
@@ -945,6 +951,7 @@ impl Profile {
         match self {
             Self::Idle => "idle".into(),
             Self::Scripted => "scripted".into(),
+            Self::Novice => "novice".into(),
             Self::Mirror { a, b } => format!("{}:{}", contestant(a), contestant(b)),
         }
     }
@@ -1010,6 +1017,8 @@ struct SweepMatch {
     /// Swamps cast, and the walkers they swallowed per owner.
     swamps: u32,
     sunk: [u32; 2],
+    /// Walkers the water took.
+    drowned: [u32; 2],
     /// Longest stretch, in ticks, with nothing a spectator would notice: no
     /// combat, no settlement founded, raised or lost, no power cast (raise
     /// and lower excluded — they never stop), no wave peak.
@@ -1030,6 +1039,60 @@ fn full_match_ticks(cfg: &MapConfig) -> u32 {
     let per_wave = cfg.telegraph_ticks + cfg.impact_ticks;
     let waves = u32::from(cfg.waves.max(1));
     cfg.lull_ticks * 3 + per_wave * waves + cfg.recovery_ticks * (waves - 1)
+}
+
+/// `Profile::Novice`: a stroke of up to two seconds at the client's pace (a
+/// step every other tick), then four seconds of looking before the next.
+fn novice(w: &World, tick: u32, aim: &mut (u8, u8, u8), buf: &mut CommandBuf) {
+    const CYCLE: u32 = 180;
+    const STROKE: u32 = 60;
+    // The opening tour and reading the first hint.
+    let Some(t) = tick.checked_sub(450) else { return };
+    let verb = if (t / CYCLE).is_multiple_of(2) { VERB_RAISE } else { VERB_LOWER };
+    let phase = t % CYCLE;
+    if phase == 0 {
+        let line = i32::from(diomano_sim::tide::next_peak_level(w).unwrap_or(w.sea_base));
+        let (hf, hx, hy) = home(0);
+        let mut best = (i32::MIN, *aim);
+        for face in 0..6usize {
+            for y in 1..N - 1 {
+                for x in 1..N - 1 {
+                    let c = diomano_sim::world::idx(face, x, y);
+                    let h = i32::from(w.height[c]);
+                    let mine = w.influence[c] > 0;
+                    let score = if verb == VERB_RAISE {
+                        // The shallowest ground of their own the wave would take.
+                        if !mine || h > line || face != usize::from(hf) {
+                            continue;
+                        }
+                        h
+                    } else {
+                        // Any dry land that is not theirs, the nearer the better.
+                        if mine || h <= line || w.water[c] > 0 {
+                            continue;
+                        }
+                        let far = x.abs_diff(usize::from(hx)) + y.abs_diff(usize::from(hy));
+                        -(far as i32) - if face == usize::from(hf) { 0 } else { 500 }
+                    };
+                    if score > best.0 {
+                        best = (score, (face as u8, x as u8, y as u8));
+                    }
+                }
+            }
+        }
+        *aim = best.1;
+    }
+    if phase < STROKE && phase.is_multiple_of(2) && *aim != (0, 0, 0) {
+        buf.push(Command {
+            tick,
+            x: u16::from(aim.1),
+            y: u16::from(aim.2),
+            player: 0,
+            verb,
+            face: aim.0,
+            modifier: 0,
+        });
+    }
 }
 
 fn sweep_one(seed: u32, terrain: u8, profile: Profile, level: u8, cap: Option<u32>) -> SweepMatch {
@@ -1066,10 +1129,14 @@ fn sweep_one(seed: u32, terrain: u8, profile: Profile, level: u8, cap: Option<u3
     let mut last_print = fingerprint(&w);
     let mut last_event = 0u32;
     let mut quiet = 0u32;
+    let mut aim = (0u8, 0u8, 0u8);
     for tick in 0..cap {
         let mut buf = CommandBuf::new();
         if profile == Profile::Scripted {
             demo_script(tick, seed, false, false, &mut buf);
+        }
+        if profile == Profile::Novice {
+            novice(&w, tick, &mut aim, &mut buf);
         }
         w.tick(buf.as_slice());
         let mut event = false;
@@ -1117,6 +1184,7 @@ fn sweep_one(seed: u32, terrain: u8, profile: Profile, level: u8, cap: Option<u3
         combat: w.census.combat_resolutions,
         swamps: w.census.verb_applied[usize::from(VERB_SWAMP)],
         sunk: w.census.swamp_victims,
+        drowned: w.census.drowned,
         quiet,
     }
 }
@@ -1168,7 +1236,7 @@ fn cmd_sweep(o: &Opts) -> Result<(), String> {
     };
 
     println!(
-        "profile          terrain      seed        end       mm:ss  cause    winner  settle  tiers   combat swamp sunk     quiet  peaks (p0/p1 habitable cells held)"
+        "profile          terrain      seed        end       mm:ss  cause    winner  settle  tiers   combat swamp sunk     drown    quiet  peaks (p0/p1 habitable cells held)"
     );
     let mut failures = Vec::new();
     for (_, m) in &results {
@@ -1187,7 +1255,7 @@ fn cmd_sweep(o: &Opts) -> Result<(), String> {
         let peaks: Vec<String> =
             m.peaks.iter().map(|(t, a, b)| format!("{}@{a}/{b}", mmss(*t))).collect();
         println!(
-            "{:<16} {:<12} {:#010x}  {:<9} {:<6} {:<8} {:<7} {}/{:<5} {}/{:<5} {:<6} {:<5} {:<8} {:<6} {}",
+            "{:<16} {:<12} {:#010x}  {:<9} {:<6} {:<8} {:<7} {}/{:<5} {}/{:<5} {:<6} {:<5} {:<8} {:<8} {:<6} {}",
             m.profile.name(),
             terrain_name(m.terrain),
             m.seed,
@@ -1202,6 +1270,7 @@ fn cmd_sweep(o: &Opts) -> Result<(), String> {
             m.combat,
             m.swamps,
             format!("{}/{}", m.sunk[0], m.sunk[1]),
+            format!("{}/{}", m.drowned[0], m.drowned[1]),
             mmss(m.quiet),
             peaks.join(" ")
         );

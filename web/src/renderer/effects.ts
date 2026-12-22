@@ -85,6 +85,7 @@ export interface Effects {
     sim: Sim,
     events: readonly VerbEventView[],
     world: readonly WorldEvent[],
+    losses: readonly VerbEventView[],
     dtMs: number,
   ): number;
   /** Drop every live particle and the shake. A restart calls this. */
@@ -226,6 +227,7 @@ export function createEffects(sim: Sim): Effects {
   const SPRAY = new THREE.Color(0.1, 0.15, 0.2);
   const DUST = new THREE.Color(0.15, 0.12, 0.09);
   const BILE = new THREE.Color(0.06, 0.14, 0.05);
+  const FROTH = new THREE.Color(0.5, 0.56, 0.58);
   const HOLY = new THREE.Color(0.3, 0.07, 0.05);
 
   /** Shake left to decay, in radii. */
@@ -346,6 +348,7 @@ export function createEffects(sim: Sim): Effects {
       _sim: Sim,
       events: readonly VerbEventView[],
       world: readonly WorldEvent[],
+      losses: readonly VerbEventView[],
       dtMs: number,
     ): number {
       for (const ev of events) spawn(ev);
@@ -357,6 +360,29 @@ export function createEffects(sim: Sim): Effects {
       for (const ev of world) {
         if (spent >= WORLD_BUDGET) break;
         spent += spawnWorld(ev);
+      }
+      // Someone went under: white water thrown up, and a little of whose they
+      // were in it. On the same budget — a wave takes a dozen at once.
+      for (const ev of losses) {
+        if (spent >= WORLD_BUDGET) break;
+        cellDirectionInto(scratch, ev.face, ev.x + 0.5, ev.y + 0.5, sim.N);
+        const dir = scratch.clone();
+        const radius = surfaceAt(ev.face, ev.x, ev.y);
+        const water = ev.verb === 0;
+        emit(dir, radius, 9, 0.026, c * 0.35, c * 0.9, c * 0.17, 0.9, water ? FROTH : BILE, 2.2);
+        emit(
+          dir,
+          radius,
+          5,
+          0.03,
+          c * 0.2,
+          c * 0.7,
+          c * 0.14,
+          1.0,
+          tint(teamA, ev.player, 0.5),
+          2.2,
+        );
+        spent += 14;
       }
 
       const dt = Math.min(dtMs, 100) / 1000;

@@ -40,9 +40,10 @@ const CLICK_MAX_MS = 400;
  * boxes are ~120px wide, and six of them on a 120px ring have a 120px chord
  * between neighbours — they overlapped, which is half of why the menu was hard
  * to read at all. At 168 the tightest case (seven powers enabled) leaves a
- * 146px chord, so nothing touches.
+ * 146px chord, so nothing touches. 196 since: at 168 the hub's text box ran
+ * under the two slices beside it.
  */
-const RING_RADIUS = 168;
+const RING_RADIUS = 196;
 
 /** How long the armageddon confirm state waits for its second click. */
 const CONFIRM_MS = 1500;
@@ -57,18 +58,23 @@ interface Entry {
 
 /** Ordered by cost, so the ring reads as an escalation. German (Phase 9). */
 const ENTRIES: Entry[] = [
-  { verb: VERB.MAGNET, power: POWER.MAGNET, name: "Magnet", blurb: "Dein Volk folgt ihm." },
+  {
+    verb: VERB.MAGNET,
+    power: POWER.MAGNET,
+    name: "Magnet",
+    blurb: "Dein Volk zieht dorthin und kämpft, wenn es auf den Gegner trifft.",
+  },
   {
     verb: VERB.EARTHQUAKE,
     power: POWER.EARTHQUAKE,
     name: "Beben",
-    blurb: "Zerbricht den Boden — Siedlungen verfallen.",
+    blurb: "Zerbricht den Boden. Dörfer darauf verfallen.",
   },
   {
     verb: VERB.SWAMP,
     power: POWER.SWAMP,
     name: "Sumpf",
-    blurb: "Verschlingt Wanderer, die ihn betreten.",
+    blurb: "Verschlingt, wer hineinläuft. Das Land zählt nicht mehr.",
   },
   {
     verb: VERB.VOLCANO,
@@ -80,7 +86,7 @@ const ENTRIES: Entry[] = [
     verb: VERB.FLOOD,
     power: POWER.FLOOD,
     name: "Flut",
-    blurb: "Hebt den Meeresspiegel — überall, für immer.",
+    blurb: "Hebt das Meer, überall und für immer. Schließt das Riff.",
   },
   {
     verb: VERB.CHAMPION,
@@ -114,7 +120,7 @@ export interface RadialActions {
   /** Push the chosen verb at the snapshotted cell. */
   cast(verb: number, modifier: number, target: Target): void;
   /** The diegetic "no": refusal sound and the hand's red flash. */
-  refuse(): void;
+  refuse(reason: string): void;
 }
 
 export function createRadial(
@@ -183,7 +189,7 @@ export function createRadial(
    */
   const renderHub = (): void => {
     if (!hub) return;
-    const blurb = hovered ? hovered.blurb : "Kraft wählen — Umschalt wirft, B wählt die Größe.";
+    const blurb = hovered ? hovered.blurb : "Wirkt dort, wo deine Hand war.";
     const line = modLine();
     hubMana = sim.e.dio_mana(player);
     hub.innerHTML =
@@ -221,7 +227,7 @@ export function createRadial(
     if (!at) {
       // A menu opened over empty space would cast into nothing; same diegetic
       // refusal the gestures gave a stroke over the void.
-      actions.refuse();
+      actions.refuse("Ziele auf den Planeten");
       return;
     }
     target = at;
@@ -270,7 +276,7 @@ export function createRadial(
         }
         if (pe.button !== 0) return;
         if (!affordable(entry)) {
-          actions.refuse();
+          actions.refuse("Dafür reicht dein Mana nicht");
           return;
         }
         if (entry.verb === VERB.ARMAGEDDON && performance.now() >= confirmUntil) {

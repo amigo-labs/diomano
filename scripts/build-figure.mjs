@@ -48,7 +48,7 @@ const MODELS = join(ROOT, "web/public/models");
  * play distance a walker is a dozen pixels tall, and the head is what makes
  * those pixels a person rather than a peg. Everything that grew is *above* the
  * shoulder line, so the joints — and the constants mirrored in `vegetation.ts`
- * — did not move; the figure is simply a little taller, to about 1.07.
+ * — did not move; the figure is simply a little taller, to about 1.1.
  */
 const HIP = 0.46;
 const SHOULDER = 0.70;
@@ -59,9 +59,9 @@ const TORSO_HALF_WIDTH = 0.115;
  * when written, because glTF's `COLOR_0` is linear and so is three's working
  * space.
  *
- * The tabard is white, and the *team mask* is what colours it: `_TEAM` is 1 on
+ * The tabard and the hood are white, and the *team mask* is what colours it: `_TEAM` is 1 on
  * it and 0 everywhere else, so the walker shader puts the owner's colour on
- * the tunic and leaves the face, the hair and the boots their own colour. The
+ * both and leaves the face, the hair and the boots their own colour. The
  * pleats are a shade darker so they still read as stripes once tinted.
  */
 const SKIN = 0xe8b48c;
@@ -82,9 +82,12 @@ const BOOTS = 0x4a3424;
 const paint = (colour, team, ...shapes) => shapes.map((shape) => ({ shape, colour, team }));
 
 const PARTS = [
-  // head, a cap of hair, neck
+  // head, neck
   ...paint(SKIN, 0, [[0, 0.93, 0.005], [0.25, 0.24, 0.25], 0.82]),
-  ...paint(HAIR, 0, [[0, 1.04, 0.01], [0.25, 0.06, 0.25], 0.75]),
+  // the hood: crown and back, in the side's colour — from above it is most of
+  // what there is to see of a person
+  ...paint(TABARD, 1, [[0, 1.06, 0.02], [0.29, 0.1, 0.3], 0.6]),
+  ...paint(PLEAT, 1, [[0, 0.93, 0.115], [0.29, 0.22, 0.07], 0.95]),
   ...paint(SKIN, 0, [[0, 0.79, 0], [0.09, 0.07, 0.09], 1]),
   // chest and belly: two boxes, so the torso has a waist — the tabard
   ...paint(
@@ -131,9 +134,9 @@ const PARTS = [
 /**
  * The tier-2 figure — `villager.glb`. The same person with the parts a
  * silhouette this size can actually show: a head with a jaw, a nose, ears and
- * hair, a neck, shoulders, a tabard with pleats and a belt, arms with elbows
- * and hands, legs with knees and boots. 476 triangles against the tier-1
- * figure's 216, which at 1,024 walkers is half a million — comfortable at tier
+ * a hood, a neck, shoulders, a tabard with pleats and a belt, arms with elbows
+ * and hands, legs with knees and boots. 524 triangles against the tier-1
+ * figure's 228, which at 1,024 walkers is half a million — comfortable at tier
  * 2, and the reason tier 1 keeps the boxes.
  *
  * # The joint lines still hold
@@ -147,7 +150,7 @@ const PARTS = [
  */
 const DETAILED_PARTS = [
   // head: an octagonal prism narrowing toward the crown, a jaw under it, a
-  // nose and two ears; hair as a cap and a mass at the back
+  // nose and two ears
   ...paint(
     SKIN,
     0,
@@ -157,11 +160,21 @@ const DETAILED_PARTS = [
     [[-0.135, 0.92, 0.01], [0.03, 0.06, 0.05], 1],
     [[0.135, 0.92, 0.01], [0.03, 0.06, 0.05], 1],
   ),
+  // a fringe under the hood; the hood itself, in the side's colour: a crown
+  // that runs to a point at the back, two sides and a nape
+  ...paint(HAIR, 0, [[0, 1.02, -0.105], [0.17, 0.045, 0.05], 0.9]),
   ...paint(
-    HAIR,
-    0,
-    { prism: [[0, 1.035, 0.01], 0.138, 0.07, 8, 0.7] },
-    [[0, 0.95, 0.07], [0.22, 0.17, 0.13], 0.95],
+    TABARD,
+    1,
+    { prism: [[0, 1.085, 0.02], 0.165, 0.11, 8, 0.45] },
+    [[0, 1.06, 0.13], [0.12, 0.09, 0.12], 0.5],
+  ),
+  ...paint(
+    PLEAT,
+    1,
+    [[0, 0.93, 0.105], [0.27, 0.23, 0.08], 0.95],
+    [[-0.142, 0.94, 0.04], [0.035, 0.24, 0.12], 0.95],
+    [[0.142, 0.94, 0.04], [0.035, 0.24, 0.12], 0.95],
   ),
   // neck
   ...paint(SKIN, 0, [[0, 0.785, 0], [0.08, 0.06, 0.08], 1]),

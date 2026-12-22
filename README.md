@@ -68,6 +68,7 @@ two buttons belong to the one verb that is 90% of the game.
 | shift | thrown: a wider footprint at the impact point |
 | `B` | brush size: normal → increased → extreme |
 | `+` `=` `-` `M` | louder / quieter / mute |
+| `H` / `G` | look at your people / at the opponent |
 | `P` | pause; `P` or `Esc` resumes |
 | `F1` or `?` | show or hide the full control list |
 
@@ -76,11 +77,12 @@ extreme raise *and* a page reload.
 
 The title card picks the opponent: **Leicht**, **Normal** or **Schwer**
 (`?level=easy|normal|hard`). A match is three waves, five minutes apart; each
-peak counts the habitable land under your influence, and the planet hatches
+peak counts the habitable land under your influence, the last one counts double,
+and the panel shows what both sides would score right now. The planet hatches
 the land the next peak will drown. `docs/specs/depth.md` has the numbers.
 
-The two peoples do **not** start connected by land. If they are on separate
-islands, raising the ground between them is the player's job.
+The two peoples do **not** start connected by land. After each wave the ebb
+bares a reef between them, and armies can cross until the next wave takes it.
 
 ## What is not here
 

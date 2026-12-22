@@ -64,6 +64,14 @@ export interface TitleCard {
   readonly started: Promise<void>;
 }
 
+/** One wave as the end card shows it. */
+export interface WaveScore {
+  mine: number;
+  theirs: number;
+  /** Points it was worth. */
+  weight: number;
+}
+
 export interface Ui {
   /** Adopt the card already in the document and fill in what comes from code. */
   showTitle(volume: VolumeControl, opponent: LevelControl): TitleCard;
@@ -73,7 +81,7 @@ export interface Ui {
    */
   showGameOver(
     outcome: number,
-    waves: { mine: number; theirs: number }[],
+    waves: WaveScore[],
     cause: EndCause,
     level: number,
     onRestart: (newSeed: boolean, level: number) => void,
@@ -253,7 +261,7 @@ export function createUi(): Ui {
 
     showGameOver(
       outcome: number,
-      waves: { mine: number; theirs: number }[],
+      waves: WaveScore[],
       cause: EndCause,
       level: number,
       onRestart: (newSeed: boolean, level: number) => void,
@@ -279,7 +287,15 @@ export function createUi(): Ui {
           : outcome === 2
             ? `Dein Volk verlor während Welle ${cause.wave + 1} allen Einfluss.`
             : "Beide Völker verloren zugleich allen Einfluss."
-        : "Nach allen Wellen entschieden: Wer öfter am Wellenhöhepunkt mehr Land hielt, gewinnt.";
+        : outcome === 1
+          ? "Bei den Wellen hattest du mehr trockenes Land als der Gegner."
+          : outcome === 2
+            ? "Bei den Wellen hatte der Gegner mehr trockenes Land als du."
+            : "Ihr hattet bei den Wellen gleich viel trockenes Land.";
+      const tip =
+        outcome === 1
+          ? ""
+          : `<p class="premise tip">Tipp: Hol mit rechts Erde und schütte sie mit links an deiner Küste auf, bis deine Zahl oben links die größere ist.</p>`;
       // Only waves that were actually scored; a match decided by sudden death
       // before the first wave peak has nothing to tabulate, and seven rows of
       // "0 · 0" would say less than one honest sentence.
@@ -299,12 +315,12 @@ export function createUi(): Ui {
                 ? ["lost", "verloren"]
                 : ["draw", "unentschieden"];
           // Numbers and fixed literals only: nothing a player typed reaches this.
-          return `<tr class="${mark}"><td>Welle ${w.wave + 1}</td><td>${w.mine} : ${w.theirs}</td><td>${verdict}</td></tr>`;
+          return `<tr class="${mark}"><td>Welle ${w.wave + 1}${w.weight > 1 ? ` (zählt ${w.weight}×)` : ""}</td><td>${w.mine} : ${w.theirs}</td><td>${verdict}</td></tr>`;
         })
         .join("");
       const summary =
         scored.length > 0
-          ? `<p class="premise">Gehaltenes Land am Höhepunkt jeder Welle — du : Gegner</p>
+          ? `<p class="premise">Trockene Felder, als die Welle kam (du : Gegner)</p>
              <table class="waves">${rows}</table>`
           : `<p class="premise">Kein Wellenhöhepunkt wurde erreicht — nichts zu zählen.</p>`;
       el.innerHTML = `
@@ -312,6 +328,7 @@ export function createUi(): Ui {
           <h1>${headline}</h1>
           <p class="premise">${causeLine}</p>
           ${summary}
+          ${tip}
           <p class="premise opponent">Gegner: ${levelName(level)}</p>
           <p class="level"><span>Nächste Runde gegen</span>${levelButtons}</p>
           <p>

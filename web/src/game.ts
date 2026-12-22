@@ -25,15 +25,18 @@ import { createLoop } from "./loop";
 import { type QualityTier, type Sim, TIDE, type VerbEventView } from "./main";
 import { createRadial } from "./radial";
 import { createAtmosphere } from "./renderer/atmosphere";
+import { createBeacons } from "./renderer/beacons";
 import { createEffects } from "./renderer/effects";
 import { createIndicators } from "./renderer/indicators";
+import { createNimmer } from "./renderer/nimmer";
 import { cellDirection, createPlanet } from "./renderer/planet";
 import { createPost } from "./renderer/post";
 import { BASE_RADIUS, HEIGHT_TO_RADIUS } from "./renderer/scale";
+import { createSky } from "./renderer/sky";
 import { createVegetation } from "./renderer/vegetation";
 import { createView } from "./renderer/view";
 import { createWater } from "./renderer/water";
-import type { Ui } from "./ui";
+import type { Ui, WaveScore } from "./ui";
 import { VERB } from "./verbs";
 import { createWorldEvents } from "./worldEvents";
 
@@ -74,7 +77,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   renderer.setSize(innerWidth, innerHeight, false);
   // ACES tone mapping and subtle bloom (§7.3 tier 1).
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
@@ -90,9 +93,17 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   const water = createWater(sim, view);
   const atmosphere = createAtmosphere(view, tier);
   const vegetation = createVegetation(sim, tier, view);
+  const nimmer = createNimmer(sim, tier, view);
   planet.material.uniforms.uTier!.value = tier;
   water.material.uniforms.uTier!.value = tier;
-  scene.add(planet.group, water.mesh, atmosphere.group, vegetation.group);
+  scene.add(
+    createSky(view),
+    planet.group,
+    water.mesh,
+    atmosphere.group,
+    vegetation.group,
+    nimmer.mesh,
+  );
 
   const post = createPost(renderer, scene, camera.camera, tier);
   const audio = createAudio(LOCAL_PLAYER);
@@ -145,9 +156,17 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
 
   // The refusal the hand can see coming on its own — a held key against an
   // empty or full hand — takes the same "no" as a cast the simulation refused.
-  const refuse = (): void => {
+  const refuse = (reason?: string): void => {
     audio.refusal();
     hand.flash();
+    // Say why. The red flash alone was the whole answer to "I press and
+    // nothing happens".
+    const amount = sim.e.dio_hand_amount(LOCAL_PLAYER);
+    if (reason) hud.banner(reason);
+    else if (amount === 0) hud.banner("Hand leer: rechts halten, um Erde zu holen");
+    else if (amount >= sim.e.dio_hand_capacity()) {
+      hud.banner("Hand voll: links halten, um aufzuschütten");
+    }
   };
   const hand = createHand(
     sim,
@@ -161,9 +180,14 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   );
   const effects = createEffects(sim);
   const indicators = createIndicators(sim, LOCAL_PLAYER);
-  scene.add(hand.group, effects.group, indicators.group);
+  const beacons = createBeacons(sim);
+  scene.add(hand.group, effects.group, indicators.group, beacons.group);
   /** High-water mark in the simulation's verb-event ring. */
   let seenVerbEvents = sim.e.dio_verb_events_written() >>> 0;
+  /** The same for the ring of walkers water and swamps took. */
+  let seenLosses = sim.e.dio_losses_written() >>> 0;
+  /** Tick of the last bite that was heard. */
+  let lastSnatch = -4;
   // The power menu replaces the gesture recogniser: Space or a middle-*click*
   // (middle-*drag* is the orbit) opens a radial menu at the cursor, and a chosen
   // power casts at the cell that was under the cursor when it opened.
@@ -228,8 +252,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
       const p = pendingCasts[i];
       if (p && tick > p.deadline) {
         pendingCasts.splice(i, 1);
-        audio.refusal();
-        hand.flash();
+        refuse();
       }
     }
   };
@@ -272,6 +295,8 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     // the new match's first tick, or every rematch is played against Normal.
     sim.e.dio_set_ai(currentLevel, 0);
     seenVerbEvents = sim.e.dio_verb_events_written() >>> 0;
+    seenLosses = sim.e.dio_losses_written() >>> 0;
+    lastSnatch = -4;
     pendingCasts.length = 0;
     handledOutcome = 0;
     // Everything that stamps state with the tick has to forget the old match,
@@ -284,6 +309,8 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     // its backdrop, its target cell and the hand's suppression.
     effects.reset();
     indicators.reset();
+    beacons.reset();
+    nimmer.reset();
     hand.reset();
     radial.close();
     menuWasOpen = false;
@@ -312,12 +339,13 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     // The frozen planet is the epilogue tableau; drift it slowly and let the
     // sting land before the card comes up.
     camera.drift(0.05);
-    const waves: { mine: number; theirs: number }[] = [];
+    const waves: WaveScore[] = [];
     const waveCount = Math.min(sim.e.dio_wave_count(), 16);
     for (let wave = 0; wave < waveCount; wave++) {
       waves.push({
         mine: sim.e.dio_score(LOCAL_PLAYER, wave),
         theirs: sim.e.dio_score(1 - LOCAL_PLAYER, wave),
+        weight: sim.e.dio_wave_weight(wave),
       });
     }
     // `decide_match` fires exactly when the tide reaches DONE; any outcome
@@ -411,6 +439,22 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     else if (ev.code === "KeyP") pause();
   });
 
+  /** The middle of a god's settlements, or null once there are none. */
+  function dirOf(owner: number): THREE.Vector3 | null {
+    const own = sim.settlements().filter((s) => s.owner === owner);
+    if (own.length === 0) return null;
+    const acc = new THREE.Vector3();
+    for (const s of own) acc.add(cellDirection(s.face, s.x, s.y, sim.N));
+    return acc.normalize();
+  }
+  // `H` home, `G` to the opponent: the far side of a globe is a long drag.
+  addEventListener("keydown", (ev) => {
+    if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey || !matchStarted || paused) return;
+    if (ev.code !== "KeyH" && ev.code !== "KeyG") return;
+    const dir = dirOf(ev.code === "KeyH" ? LOCAL_PLAYER : 1 - LOCAL_PLAYER);
+    if (dir) camera.intro(dir, 900);
+  });
+
   /** Last second's rates, read from the console as `diomano.perf`. */
   const perf = { fps: 0, tps: 0, droppedTicks: 0 };
 
@@ -463,6 +507,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     }
     vegetation.sync(tick, alpha);
     hand.sync(alpha);
+    beacons.sync();
     radial.sync();
     // Effects read what the simulation *applied*, so the opponent's powers
     // are visible too and a power refused on cost throws nothing.
@@ -470,11 +515,21 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     seenVerbEvents = fired.written;
     consumeVerbFeedback(fired.events);
     const world = worldEvents.sync(sim);
-    camera.shake(effects.sync(sim, fired.events, world, dtMs));
+    const lost = sim.losses(seenLosses);
+    seenLosses = lost.written;
+    nimmer.sync(tick, lost.events);
+    // One bite per frame, and not oftener than eight a second: a wave takes a
+    // dozen people at once.
+    const drowned = lost.events.find((l) => l.verb === 0);
+    if (drowned && tick - lastSnatch >= 4) {
+      lastSnatch = tick;
+      audio.snatch(drowned);
+    }
+    camera.shake(effects.sync(sim, fired.events, world, lost.events, dtMs));
     indicators.sync(camera.camera, fired.events, world, dtMs);
     // The same applied-verb list the effects and the sounds read, so a
     // coaching hint retires on what the simulation did.
-    hud.sync(fired.events, world);
+    hud.sync(fired.events, world, lost.events);
     if (radial.open && !menuWasOpen) hud.noteMenuOpened();
     menuWasOpen = radial.open;
     atmosphere.sync(
@@ -506,6 +561,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     water,
     atmosphere,
     vegetation,
+    nimmer,
     camera,
     view,
     effects,
@@ -577,21 +633,15 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
       // exists, acts, and its first lessons are audible — then an eased pan
       // home. Any input cancels it. Directions come from the settlements the
       // sim seeded, so this survives any future spawn change.
-      const homes = sim.settlements();
-      const dirOf = (owner: number): THREE.Vector3 | null => {
-        const own = homes.filter((s) => s.owner === owner);
-        if (own.length === 0) return null;
-        const acc = new THREE.Vector3();
-        for (const s of own) acc.add(cellDirection(s.face, s.x, s.y, sim.N));
-        return acc.normalize();
-      };
       const enemyDir = dirOf(1 - LOCAL_PLAYER);
       const homeDir = dirOf(LOCAL_PLAYER);
       if (enemyDir && homeDir) {
         camera.aimAt(enemyDir, true);
+        hud.banner("Die andere Hand und ihr Volk: blau");
         introTimer = setTimeout(() => {
           introTimer = null;
           camera.intro(homeDir, 4500);
+          hud.banner("Du bist die Hand des orangen Volks");
         }, 2000);
       }
     },

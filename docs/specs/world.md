@@ -8,6 +8,30 @@ Implemented by `crates/diomano-sim/src/{world,seams}.rs`.
 
 ---
 
+## The story: two hands
+
+Told to the player in five sentences on the title card, and the reason the
+world looks the way it does. In full:
+
+> Am Anfang war nur Wasser, und im Grund schliefen die Nimmer.
+>
+> Dann kam ein Gott und hob mit beiden Händen Land aus dem Meer. Er nahm dafür
+> den Grund, auf dem sie schliefen. Danach war er so müde, dass er sich
+> hinlegte und zur Welt wurde. Nur seine Hände blieben wach.
+>
+> Jede Hand fand ein Volk, das sie liebte. Und jede begann, der anderen die
+> Erde wegzunehmen.
+>
+> Die Nimmer sind aufgewacht. Sie sind klein, sie sind viele, und sie wollen
+> ihren Grund zurück. Dreimal holt das Meer Luft, dann kommen sie mit der Welle.
+>
+> Für beide Völker reicht die Erde nicht. Du bist eine der Hände.
+
+Each sentence stands for a rule: the hand is the interface, earth is finite and
+moved rather than made, there are three waves, and water kills. The Nimmer
+themselves are drawn and not simulated (`web/src/renderer/nimmer.ts`); the rule
+they stand for is `World::drowns`, in `simulation.md`, "Water kills".
+
 ## Why not an icosphere
 
 A geodesic sphere has 12 pentagonal cells, breaking the uniform neighbour count.
@@ -265,6 +289,26 @@ whatever geology happened to be under it, was the most artificial thing in the
 world. Two peoples starting on separate islands is now a legal opening, and
 raising the land between them is the player's problem — which is the verb the
 game is about.
+
+### The reef
+
+What joins the peoples now is the tide (`MapConfig::reef`, on by default). A
+rock reef lies between the spawns with its crest at -8 to -4: under the calm
+sea, so both still open on separate land. After every wave the sea ebbs to
+`tide::EBB` (12) below its base over ten seconds, the reef falls dry, and it can
+be crossed until the next wave lands. A flood cast raises the whole sea a terrace and closes
+it. The opponent does not quarry it.
+
+### Two copies of one homeland
+
+`settlements::twin_homelands` copies the landscape round the better spawn round
+the other (20 cells, faded out over 8). Counting land *near* a spawn was not enough:
+what scores is land a people can reach. With nobody playing, one side used to
+hold 265 cells to 170 at the first peak, and 497 to 200 at the last, on seed
+`0x9E37D8A6`; it is 171 to 170 now. `an_untouched_world_favours_neither_god`
+holds it to 85%.
+
+### The old road
 
 It survives behind `MapConfig::land_bridge`, off by default, because the §6.3
 corpus needs it: the corpus asks for 200 combat resolutions across ten scripted

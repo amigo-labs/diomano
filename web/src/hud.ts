@@ -28,7 +28,8 @@
  * # Who is winning, said the way the match decides it
  *
  * The match is won on waves, not on territory: each wave's peak counts the
- * *habitable* cells under each god, and most waves won takes it. So the moment
+ * *habitable* cells under each god, and most wave points take it (the last wave
+ * counts double). So the moment
  * a wave peaks the banner says that wave's count and who took it, and a row of
  * marks under the tide line keeps the tally — `●` a wave you won, `○` one you
  * lost, `·` one still to come. The territory bar counts the same cells the
@@ -69,7 +70,7 @@ import type { WorldEvent } from "./worldEvents";
  * which cannot be imported for its value without making this module part of a
  * runtime cycle — the reason `verbs.ts` exists.
  */
-const PHASE_NAME = ["Ruhig", "Welle rollt an", "Einschlag", "Rückzug", "Vorbei"] as const;
+const PHASE_NAME = ["Ruhig", "Welle rollt an", "Einschlag", "Rückzug", "vorbei"] as const;
 const PHASE_TELEGRAPH = 1;
 const PHASE_IMPACT = 2;
 const PHASE_RECOVERY = 3;
@@ -83,19 +84,17 @@ const SCORE_BANNER_MS = 4200;
 /** Ticks between territory samples. Influence moves over seconds, not frames. */
 const TERRITORY_EVERY = 10;
 
-/** Every Nth column of every Nth row of each face is sampled for the territory bar. */
-const TERRITORY_STRIDE = 3;
-
-/** Materials the score counts as habitable. Mirrors `MAT_ROCK` / `MAT_SOIL` in `world.rs`. */
-const MAT_ROCK = 0;
-const MAT_SOIL = 2;
-
-/** Delay before the first coaching hint, and between hints, in ms. */
+/** Delay before the first coaching hint (the opening tour), between two, and how long the last stays. */
 const HINT_DELAY_MS = 6000;
-const HINT_STEP_MS = 9000;
+const HINT_GAP_MS = 1500;
+const HINT_LAST_MS = 12000;
 
 /** Fewest ms between two "a settlement of yours fell" banners. */
 const FELL_BANNER_GAP_MS = 30000;
+
+/** `LOST_TO_WATER` in the simulation, and how long to wait for more of the same. */
+const LOST_TO_WATER = 0;
+const TAKEN_SETTLE_MS = 900;
 
 /** How a single wave went, from the local player's side. */
 export type WaveResult = "won" | "lost" | "draw";
@@ -110,9 +109,14 @@ export interface Hud {
    * Per-frame refresh. `events` are the verbs the simulation *applied* this
    * frame — the same list `effects.ts` and the audio feedback read, so a
    * coaching hint retires on what the sim did and not on what was asked for.
-   * `world` is this frame's population diff (`worldEvents.ts`).
+   * `world` is this frame's population diff (`worldEvents.ts`), `losses` the
+   * people water or a swamp took.
    */
-  sync(events: readonly VerbEventView[], world: readonly WorldEvent[]): void;
+  sync(
+    events: readonly VerbEventView[],
+    world: readonly WorldEvent[],
+    losses: readonly VerbEventView[],
+  ): void;
   /** A transient centred line: tide phases, volume changes. */
   banner(text: string): void;
   /**
@@ -147,12 +151,15 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   // written with `textContent`.
   root.innerHTML = `
     <div class="hud-panel">
-      <div class="hud-mana"><b>0</b> Mana</div>
-      <div class="hud-tide">Welle 1 · Ruhig</div>
+      <div class="hud-tide">Welle 1</div>
       <div class="hud-waves"></div>
       <div class="hud-doom"></div>
-      <div class="hud-land"><span class="mine">Du <b>50</b> %</span><span class="theirs">Gegner <b>50</b> %</span></div>
+      <div class="hud-caption">Land, das die Welle übersteht</div>
+      <div class="hud-land"><span class="mine">Du <b>0</b></span><span class="theirs">Gegner <b>0</b></span></div>
       <div class="hud-bar"><i></i></div>
+      <div class="hud-verdict"></div>
+      <div class="hud-hand"><span>Erde in der Hand</span><div class="hud-hand-bar"><i></i></div></div>
+      <div class="hud-mana"><b>0</b> Mana</div>
     </div>
     <div class="hud-banner"></div>
     <div class="hud-hint"></div>
@@ -180,6 +187,11 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   const bar = root.querySelector<HTMLElement>(".hud-bar i")!;
   const landMine = root.querySelector<HTMLElement>(".hud-land .mine b")!;
   const landTheirs = root.querySelector<HTMLElement>(".hud-land .theirs b")!;
+  const captionEl = root.querySelector<HTMLElement>(".hud-caption")!;
+  const verdictEl = root.querySelector<HTMLElement>(".hud-verdict")!;
+  const handLabel = root.querySelector<HTMLElement>(".hud-hand span")!;
+  const handBar = root.querySelector<HTMLElement>(".hud-hand-bar i")!;
+  const landMineRow = root.querySelector<HTMLElement>(".hud-land .mine")!;
   const bannerEl = root.querySelector<HTMLElement>(".hud-banner")!;
   const hintEl = root.querySelector<HTMLElement>(".hud-hint")!;
   const controlsEl = root.querySelector<HTMLElement>(".hud-controls")!;
@@ -202,7 +214,12 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   let shownMana = -1;
   let shownTide = "";
   let shownTally = "";
-  let shownShare = -1;
+  let shownScore = "";
+  let shownHand = "";
+  /** Forecast scores, mine and theirs; the pair the next peak will compare. */
+  let mine = 0;
+  let theirs = 0;
+  let raises = 0;
   let shownHint: Hint | null = null;
   let shownDoom = -1;
   applyControls();
@@ -211,25 +228,47 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   let lastPhase = -1;
   /** `dio_tide_scored` last frame; -1 until the first frame of a match has read it. */
   let lastScored = -1;
-  let territoryShare = 0.5;
   let lastTerritoryTick = -TERRITORY_EVERY;
   /** Whether "your people founded a settlement" has been said this match. */
   let foundedSaid = false;
   let lastFellBanner = -FELL_BANNER_GAP_MS;
+  /** People the water took and no banner has said yet: yours, theirs. */
+  const taken: [number, number] = [0, 0];
+  let lastTaken = 0;
 
-  // The timed sequence, in the order they are worth learning. Each retires the
-  // moment the player does the thing; see `sync` for the stagger.
-  const levelHint: Hint = {
-    text: "Ebne Land neben deinem Dorf: linke Maustaste hebt, rechte senkt.",
+  // The lesson, one step at a time. Each waits for the one before it and says
+  // what to do *and what it is for*: the old hints named buttons, and people
+  // who followed them still could not say what the game was about.
+  const raiseHint: Hint = {
+    text: "Dein Volk braucht trockenes Land. Halte an deiner Küste die linke Maustaste: So wächst Land aus dem Meer.",
     done: false,
   };
-  const magnetHint: Hint = {
-    text: "Leertaste öffnet das Kraftmenü: der Magnet ruft dein Volk.",
+  const digHint: Hint = {
+    text: "Aufschütten kostet Erde aus deiner Hand. Halte die rechte Maustaste auf anderem Land, um neue zu holen.",
     done: false,
   };
-  const menuHint: Hint = { text: "Im Kraftmenü liegen auch Beben, Vulkan und Flut.", done: false };
-  const helpHint: Hint = { text: "F1 zeigt die ganze Steuerung.", done: false };
-  const sequence: readonly Hint[] = [levelHint, magnetHint, menuHint, helpHint];
+  const leadHint: Hint = {
+    text: "Oben links steht, wie viel Land die nächste Welle übersteht. Bau, bis deine Zahl größer ist als die des Gegners.",
+    done: false,
+  };
+  const menuHint: Hint = {
+    text: "Mana sammelt sich von selbst. Leertaste über einem Dorf des Gegners, dann Beben: Es verfällt.",
+    done: false,
+  };
+  const helpHint: Hint = {
+    text: "H bringt dich zu deinem Volk, G zum Gegner. F1 zeigt alle Tasten.",
+    done: false,
+  };
+  const sequence: readonly Hint[] = [raiseHint, digHint, leadHint, menuHint, helpHint];
+  /** When the current step of the sequence became due. */
+  let stepAt = 0;
+  let step = 0;
+  /** Not timed: the ebb has bared the reef, and the army can cross. */
+  const reefHint: Hint = {
+    text: "Ebbe! Das Riff zum Gegner liegt frei. Leertaste über seinem Dorf, dann Magnet: Dein Volk zieht los. Wer im Wasser landet, gehört den Nimmern.",
+    done: false,
+  };
+  let reefWasOpen = false;
   /**
    * Not timed: shown when the first wave's telegraph begins, over whatever the
    * sequence had up, and retired when the wave lands. The flood line it names
@@ -239,7 +278,7 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
    * outlived it on a fast one.
    */
   const waveHint: Hint = {
-    text: "Die Welle kommt: Land unter der schraffierten Linie geht unter.",
+    text: "Die Welle kommt, und mit ihr die Nimmer. Rot schraffiertes Land geht unter, und wer am Ufer steht, den holen sie. Mach die Küste höher!",
     done: false,
   };
   /** Whether the first telegraph has begun, so `waveHint` is due. */
@@ -260,49 +299,6 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
     applyControls();
     helpHint.done = true;
   });
-
-  /**
-   * Share of the ground the wave score counts that is under the local player's
-   * influence — sampled rather than summed, exactly as `audio.ts` samples
-   * erosion: 24,576 live cells is too many to walk every frame, and the number
-   * this feeds is a bar 90 pixels wide.
-   *
-   * "The ground the score counts" is `World::habitable`: above the current sea,
-   * soil or rock, no standing water. Mirrored here rather than exported because
-   * it is three comparisons on views this already has.
-   *
-   * The walk goes face by face through `sim.idx`, striding both axes, so it is a
-   * lattice of live cells and never touches the ghost ring. A single stride over
-   * the flat index used to divide the 66-cell row pitch and therefore visited the
-   * same five columns of every row — one of them a ghost column — and none of
-   * the other fifty-nine.
-   */
-  const sampleTerritory = (): number => {
-    const sea = sim.e.dio_sea_level();
-    let mine = 0;
-    let theirs = 0;
-    for (let face = 0; face < 6; face++) {
-      for (let y = 0; y < sim.N; y += TERRITORY_STRIDE) {
-        for (let x = 0; x < sim.N; x += TERRITORY_STRIDE) {
-          const c = sim.idx(face, x, y);
-          const v = sim.influence[c] ?? 0;
-          if (v === 0) continue;
-          const material = sim.material[c];
-          if (
-            (sim.height[c] ?? 0) <= sea ||
-            (material !== MAT_SOIL && material !== MAT_ROCK) ||
-            (sim.water[c] ?? 0) !== 0
-          ) {
-            continue;
-          }
-          if (v > 0 === (player === 0)) mine += 1;
-          else theirs += 1;
-        }
-      }
-    }
-    const total = mine + theirs;
-    return total > 0 ? mine / total : 0.5;
-  };
 
   const showBanner = (text: string, tone = "", ms = BANNER_MS): void => {
     bannerEl.textContent = text;
@@ -343,8 +339,58 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
     );
   };
 
+  /**
+   * The score line: exactly what the simulation would count if the next peak
+   * came now. It used to be a share of all held land, a number that could rise
+   * while the wave was being lost.
+   */
+  const renderScore = (): void => {
+    const a = sim.e.dio_forecast(player);
+    const b = sim.e.dio_forecast(1 - player);
+    const key = `${a}:${b}`;
+    if (key === shownScore) return;
+    const grew = a > mine && shownScore !== "";
+    shownScore = key;
+    const over = a < 0;
+    captionEl.textContent = over ? "Alle Wellen sind vorbei" : "Land, das die Welle übersteht";
+    if (over) {
+      verdictEl.textContent = "";
+      return;
+    }
+    mine = a;
+    theirs = b;
+    landMine.textContent = String(a);
+    landTheirs.textContent = String(b);
+    bar.style.width = `${a + b > 0 ? Math.round((a * 100) / (a + b)) : 50}%`;
+    verdictEl.textContent =
+      a > b ? `Du führst mit ${a - b}` : a < b ? `Dir fehlen ${b - a + 1}` : "Gleichstand";
+    verdictEl.classList.toggle("ahead", a > b);
+    if (grew) {
+      // Restart the pulse: the direct answer to "did that do anything?".
+      landMineRow.classList.remove("grew");
+      void landMineRow.offsetWidth;
+      landMineRow.classList.add("grew");
+    }
+  };
+
+  const HAND_NAME = ["Erde", "Wasser", "Lava"] as const;
+  const renderHand = (): void => {
+    const amount = sim.e.dio_hand_amount(player);
+    const pct = Math.round((amount * 100) / sim.e.dio_hand_capacity());
+    const name = HAND_NAME[sim.e.dio_hand_material(player)] ?? "Erde";
+    const key = `${name}${pct}`;
+    if (key === shownHand) return;
+    shownHand = key;
+    handLabel.textContent = amount === 0 ? "Hand leer" : `${name} in der Hand`;
+    handBar.style.width = `${pct}%`;
+  };
+
   return {
-    sync(events: readonly VerbEventView[], world: readonly WorldEvent[]): void {
+    sync(
+      events: readonly VerbEventView[],
+      world: readonly WorldEvent[],
+      losses: readonly VerbEventView[],
+    ): void {
       const now = performance.now();
 
       const mana = sim.e.dio_mana(player);
@@ -360,7 +406,19 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       // counter is clamped: the phase reaches DONE on the last wave, and
       // "Welle 8 / 7" would be the readout's only lie.
       const shownWave = Math.min(wave + 1, waves);
-      const line = `Welle ${shownWave} / ${waves} · ${PHASE_NAME[phase] ?? ""}`;
+      // Seconds to landfall. §8 wanted no countdown; without one nobody knew
+      // there was a deadline.
+      const secs = Math.ceil(sim.e.dio_ticks_to_impact() / sim.e.dio_tick_hz());
+      const lastDone = phase === PHASE_RECOVERY && shownWave === waves;
+      const next = phase === PHASE_RECOVERY ? Math.min(shownWave + 1, waves) : shownWave;
+      const weight = sim.e.dio_wave_weight(next - 1);
+      const when =
+        phase === PHASE_DONE || lastDone
+          ? PHASE_NAME[PHASE_DONE]
+          : phase === PHASE_IMPACT
+            ? "jetzt!"
+            : `in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+      const line = `Welle ${next} von ${waves}${weight > 1 ? ` (zählt ${weight}×)` : ""} ${when}`;
       if (line !== shownTide) {
         shownTide = line;
         tideLine.textContent = line;
@@ -385,13 +443,13 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       // out the same way.
       const scored = sim.e.dio_tide_scored();
       if (lastScored === 0 && scored !== 0) {
-        const mine = sim.e.dio_score(player, wave);
-        const theirs = sim.e.dio_score(1 - player, wave);
-        const result: WaveResult = mine > theirs ? "won" : theirs > mine ? "lost" : "draw";
+        const held = sim.e.dio_score(player, wave);
+        const other = sim.e.dio_score(1 - player, wave);
+        const result: WaveResult = held > other ? "won" : other > held ? "lost" : "draw";
         const verdict =
           result === "won" ? "gewonnen" : result === "lost" ? "verloren" : "unentschieden";
         showBanner(
-          `Welle ${wave + 1} · ${mine} : ${theirs} — ${verdict}`,
+          `Welle ${wave + 1} · ${held} : ${other} — ${verdict}`,
           result === "draw" ? "" : result,
           SCORE_BANNER_MS,
         );
@@ -425,7 +483,7 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       for (const ev of world) {
         if (!quiet || (ev.kind !== "founded" && ev.kind !== "fell")) continue;
         if (ev.owner !== player) continue;
-        if (ev.kind === "founded" && levelHint.done && !foundedSaid) {
+        if (ev.kind === "founded" && raiseHint.done && !foundedSaid) {
           foundedSaid = true;
           showBanner("Dein Volk gründet ein neues Dorf");
           break;
@@ -442,18 +500,32 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
         }
       }
 
+      // Who the water took, counted until it has stopped taking and then said
+      // once: a wave drowns people over a second or two, and a line per head
+      // would be a ticker.
+      for (const loss of losses) {
+        if (loss.verb !== LOST_TO_WATER) continue;
+        taken[loss.player === player ? 0 : 1] += 1;
+        lastTaken = now;
+      }
+      if (taken[0] + taken[1] > 0 && now >= bannerUntil && now - lastTaken > TAKEN_SETTLE_MS) {
+        const ours = taken[0] > 0;
+        const n = ours ? taken[0] : taken[1];
+        const whose = ours ? "aus deinem Volk" : "aus dem anderen Volk";
+        showBanner(
+          `Die Nimmer haben ${n === 1 ? "jemanden" : n} ${whose} geholt`,
+          ours ? "lost" : "",
+        );
+        taken[0] = 0;
+        taken[1] = 0;
+      }
+
       const tick = sim.e.dio_tick_count();
       if (tick - lastTerritoryTick >= TERRITORY_EVERY) {
         lastTerritoryTick = tick;
-        territoryShare = sampleTerritory();
+        renderScore();
       }
-      const pct = Math.round(territoryShare * 100);
-      if (pct !== shownShare) {
-        shownShare = pct;
-        bar.style.width = `${pct}%`;
-        landMine.textContent = String(pct);
-        landTheirs.textContent = String(100 - pct);
-      }
+      renderHand();
 
       if (now >= bannerUntil) bannerEl.classList.remove("shown");
 
@@ -462,22 +534,29 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       // the later ones.
       for (const ev of events) {
         if (ev.player !== player) continue;
-        if (ev.verb === VERB.RAISE || ev.verb === VERB.LOWER) levelHint.done = true;
-        else if (ev.verb === VERB.MAGNET) magnetHint.done = true;
+        // A few steps, not one: a tap moves ground nobody sees move.
+        if (ev.verb === VERB.RAISE && ++raises >= 6) raiseHint.done = true;
+        else if (ev.verb === VERB.LOWER) digHint.done = true;
+        else if (ev.verb === VERB.MAGNET) reefHint.done = true;
       }
+      if (mine > theirs && raiseHint.done) leadHint.done = true;
       // The first wave's hint interrupts the sequence for as long as the wave
       // is coming, and then is spent; the sequence picks up where it was.
       if (waveHintArmed && phase !== PHASE_TELEGRAPH) waveHint.done = true;
+      const reefOpen = phase === PHASE_RECOVERY && sim.e.dio_reef_open() !== 0;
+      if (reefOpen && !reefWasOpen) showBanner("Ebbe: Das Riff liegt frei");
+      reefWasOpen = reefOpen;
+      while (step < sequence.length && sequence[step]?.done) {
+        step += 1;
+        stepAt = now + HINT_GAP_MS;
+      }
+      // The last line has nothing to wait for, so it leaves by itself.
+      if (sequence[step] === helpHint && now > stepAt + HINT_LAST_MS) helpHint.done = true;
       let due: Hint | null = null;
-      if (armedAt > 0) {
-        if (waveHintArmed && !waveHint.done) {
-          due = waveHint;
-        } else {
-          const pending = sequence.findIndex((h) => !h.done);
-          if (pending >= 0 && now - armedAt > HINT_DELAY_MS + pending * HINT_STEP_MS) {
-            due = sequence[pending] ?? null;
-          }
-        }
+      if (armedAt > 0 && now - armedAt > HINT_DELAY_MS) {
+        if (waveHintArmed && !waveHint.done) due = waveHint;
+        else if (reefOpen && !reefHint.done) due = reefHint;
+        else if (now >= stepAt) due = sequence[step] ?? null;
       }
       if (due !== shownHint) {
         shownHint = due;
@@ -506,13 +585,21 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       for (const h of sequence) h.done = false;
       waveHint.done = false;
       waveHintArmed = false;
+      reefHint.done = false;
+      reefWasOpen = false;
+      raises = 0;
+      step = 0;
+      stepAt = 0;
+      mine = 0;
+      theirs = 0;
       shownHint = null;
       hintEl.classList.remove("shown");
       hintEl.textContent = "";
       shownMana = -1;
       shownTide = "";
       shownTally = "";
-      shownShare = -1;
+      shownScore = "";
+      shownHand = "";
       shownDoom = -1;
       doomLine.textContent = "";
       doomLine.classList.remove("shown");
@@ -521,11 +608,11 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       foundedSaid = false;
       lastFellBanner = -FELL_BANNER_GAP_MS;
       armedAt = 0;
+      taken.fill(0);
       // The tick is about to go back to zero. A sample stamp from the old match
       // would keep `tick - lastTerritoryTick` negative — and the bar showing the
       // previous match's territory — until the new match outlasted the old.
       lastTerritoryTick = -TERRITORY_EVERY;
-      territoryShare = 0.5;
       bannerUntil = 0;
       bannerEl.classList.remove("shown");
     },

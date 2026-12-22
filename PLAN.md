@@ -1113,6 +1113,42 @@ Looked at in the built client rather than in the source, at three window sizes:
 - [x] **The end card offers the next opponent**: three level buttons under
       the result, remembered and written into the URL like the title card's
 
+### 32. A game a newcomer understands
+
+Colleagues played it and did not understand it. What was found and changed:
+
+- [x] The first hint could not be followed: the hand started empty. It starts
+      half full, and an empty or full hand now says so in words
+- [x] The title card says how to win, in three pictures, before the controls;
+      a first match is against `Leicht`
+- [x] The panel counts down to the wave and shows what both sides would score
+      if it came now (`dio_forecast`), not a share of all land
+- [x] Hints come one at a time, say what a thing is *for*, and wait until it
+      was done
+- [x] Beacons and rings over both homes, bigger towns and walkers, a hand that
+      is no longer painted over by the sea, `H` / `G` to look home / across
+- [x] Both gods get the same homeland (`twin_homelands`)
+- [x] The reef at ebb, the final wave counting double, halved mana
+      (`docs/specs/depth.md`)
+- [ ] **Not measured: people.** Scripts say the lesson can win; only somebody
+      new to the game can say whether they understood it
+
+### 33. Two hands, and what is in the water
+
+- [x] The story (`docs/specs/world.md`), on the title card and in the hints
+- [x] **Water kills.** Whoever the sea reaches is lost, and while a wave is in
+      so is whoever stands on the shore (`docs/specs/simulation.md`). Fixtures
+      re-recorded. `sweep --profile mirror`: hard still beats normal beats easy
+      12 of 12; no style moved by more than one match in twelve. The idle player
+      still loses 6 of 6
+- [x] The day look: sky, light, sea, the hand of earth, the Nimmer, roofs and
+      hoods in the side's colour (`docs/specs/rendering.md`, "The day look")
+- [x] Losses are shown and heard: a splash, a bite, a banner with the count
+- [ ] **Not measured: frame rate on real hardware.** The software renderer says
+      sky and swarm are small beside the terrain shader; it cannot say what an
+      integrated GPU makes of them
+- [ ] **Not measured: people**, as in step 32
+
 ## Next
 
 Phase 7's remaining half is transport and signalling, and it is gated on

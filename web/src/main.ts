@@ -111,6 +111,12 @@ interface RawExports {
   dio_ticks_to_impact(): number;
   /** Sea level at the next wave peak, or -2^31 once no wave is left. */
   dio_next_peak_level(): number;
+  /** What `player` would score if the next peak came now; -1 once none is left. */
+  dio_forecast(player: number): number;
+  /** What a wave is worth: the last one counts double. */
+  dio_wave_weight(wave: number): number;
+  /** 1 while the ebb bares the reef between the two peoples. */
+  dio_reef_open(): number;
   /** 1 from the current wave's peak until the next wave begins. */
   dio_tide_scored(): number;
   /** Consecutive ticks with no influence while sudden death is armed; 0 = safe. */
@@ -139,6 +145,9 @@ interface RawExports {
 
   dio_verb_events_ptr(): number;
   dio_verb_events_written(): number;
+  /** Walkers lost to water or swamp: the same ring layout as the verb events. */
+  dio_losses_ptr(): number;
+  dio_losses_written(): number;
 
   dio_log_ptr(): number;
   dio_log_capacity(): number;
@@ -271,6 +280,11 @@ export interface Sim {
    * something, since the client sees its own commands but not theirs.
    */
   verbEvents(sinceWritten: number): { events: VerbEventView[]; written: number };
+  /**
+   * Walkers that water or a swamp took since `sinceWritten`, read the same way.
+   * `player` is whose they were; `verb` is 0 for water and 1 for a swamp.
+   */
+  losses(sinceWritten: number): { events: VerbEventView[]; written: number };
   stateHash(): bigint;
 }
 
@@ -333,6 +347,33 @@ export async function loadSim(
     e.dio_verb_events_ptr(),
     verbEventCapacity * verbEventStride,
   );
+
+  const lossBytes = new DataView(buf, e.dio_losses_ptr(), verbEventCapacity * verbEventStride);
+  /** The entries of one ring written since `sinceWritten`. */
+  const readEvents = (
+    bytes: DataView,
+    written: number,
+    sinceWritten: number,
+  ): { events: VerbEventView[]; written: number } => {
+    if (written === sinceWritten) return { events: noEvents, written };
+    const events: VerbEventView[] = [];
+    // Clamp to the ring: a caller more than a full ring behind has lost the
+    // oldest events, and reading them anyway would replay stale ones as new.
+    const first = Math.max(sinceWritten, written - verbEventCapacity);
+    for (let seq = first; seq < written; seq++) {
+      const o = (seq % verbEventCapacity) * verbEventStride;
+      events.push({
+        face: bytes.getUint8(o + VERB_EVENT.FACE),
+        x: bytes.getUint8(o + VERB_EVENT.X),
+        y: bytes.getUint8(o + VERB_EVENT.Y),
+        verb: bytes.getUint8(o + VERB_EVENT.VERB),
+        player: bytes.getUint8(o + VERB_EVENT.PLAYER),
+        modifier: bytes.getUint8(o + VERB_EVENT.MODIFIER),
+        radius: bytes.getUint8(o + VERB_EVENT.RADIUS),
+      });
+    }
+    return { events, written };
+  };
 
   /**
    * Reused `WalkerView` objects. See `walkers()` for why.
@@ -476,27 +517,8 @@ export async function loadSim(
       return pickupLive;
     },
 
-    verbEvents(sinceWritten: number): { events: VerbEventView[]; written: number } {
-      const written = e.dio_verb_events_written() >>> 0;
-      if (written === sinceWritten) return { events: noEvents, written };
-      const events: VerbEventView[] = [];
-      // Clamp to the ring: a caller more than a full ring behind has lost the
-      // oldest events, and reading them anyway would replay stale ones as new.
-      const first = Math.max(sinceWritten, written - verbEventCapacity);
-      for (let seq = first; seq < written; seq++) {
-        const o = (seq % verbEventCapacity) * verbEventStride;
-        events.push({
-          face: verbEventBytes.getUint8(o + VERB_EVENT.FACE),
-          x: verbEventBytes.getUint8(o + VERB_EVENT.X),
-          y: verbEventBytes.getUint8(o + VERB_EVENT.Y),
-          verb: verbEventBytes.getUint8(o + VERB_EVENT.VERB),
-          player: verbEventBytes.getUint8(o + VERB_EVENT.PLAYER),
-          modifier: verbEventBytes.getUint8(o + VERB_EVENT.MODIFIER),
-          radius: verbEventBytes.getUint8(o + VERB_EVENT.RADIUS),
-        });
-      }
-      return { events, written };
-    },
+    verbEvents: (since) => readEvents(verbEventBytes, e.dio_verb_events_written() >>> 0, since),
+    losses: (since) => readEvents(lossBytes, e.dio_losses_written() >>> 0, since),
 
     stateHash(): bigint {
       return (BigInt(e.dio_state_hash_hi() >>> 0) << 32n) | BigInt(e.dio_state_hash_lo() >>> 0);
@@ -610,7 +632,7 @@ function boot(): void {
   };
 
   // The opponent's level: the URL's `level=` if it names one, else the last
-  // one chosen here, else Normal. A choice on the card is remembered *and*
+  // one chosen here, else Leicht. A choice on the card is remembered *and*
   // written into the URL, like the seed, so a link carries the match it was.
   // It reaches the simulation in `begin` — the world behind the card was
   // initialised long before anyone chose — and again on every restart.
@@ -625,7 +647,8 @@ function boot(): void {
             const v = Number.parseInt(raw, 10);
             return v >= 0 && v < LEVEL_PARAM.length ? v : null;
           },
-          1,
+          // A first match is for finding out what the game is.
+          0,
         );
   const level: LevelControl = {
     get: () => chosenLevel,

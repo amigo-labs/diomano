@@ -35,7 +35,7 @@ import * as THREE from "three";
 export interface View {
   /** Camera world position. Every view-dependent term reads this. */
   readonly cameraPosition: { value: THREE.Vector3 };
-  /** Sun direction, on the §7.2 day cycle. The one authority. */
+  /** Sun direction, over the viewer's left shoulder. The one authority. */
   readonly sunDirection: { value: THREE.Vector3 };
   /** Cloud scroll phase, shared by the shell and the ground shadows. */
   readonly cloudTime: { value: number };
@@ -75,14 +75,14 @@ export interface View {
    * It lives here rather than in `atmosphere.ts` because the warning is a
    * property of the air, and since the air is now evaluated by every ground
    * shader as well as by the limb shell (`SKY_GLSL`), a private copy would
-   * redden the rim while leaving the haze over the ground calmly blue — the
+   * darken the rim while leaving the haze over the ground calmly blue — the
    * exact class of split-brain drift this file exists to make unrepresentable.
    */
   readonly warning: { value: number };
   /**
    * The sea's own answer to the tide, 0 calm to 1 at the peak of a wave.
    *
-   * `warning` is the *air* — the sky reddens, the sun dims — and it is already
+   * `warning` is the *air* — the sky turns to squall, the sun dims — and it is already
    * hot through the whole telegraph, when the sea is drawn back and unnaturally
    * flat. This is the water: it tracks the actual signed tide offset, so the
    * swell builds as the wave lands and settles as it recedes. Written by
@@ -93,8 +93,19 @@ export interface View {
   sync(camera: THREE.Camera, tick: number, dtMs: number): void;
 }
 
-/** One full turn of the sun every four minutes of play (§7.2). */
-const DAY_TICKS = 30 * 240;
+/**
+ * Where the sun stands relative to the eye: up and to the left of it, in
+ * camera space, a little in front.
+ *
+ * §7.2 had it circle the planet every four minutes, which put whichever coast
+ * the player was working in the dark for half of them. This world is a bright
+ * day all round (`sky.ts`), so the sun keeps the viewer's side lit. It follows
+ * with a lag, so turning the planet still sweeps light and shade across the
+ * hills — which is what the circling sun was for.
+ */
+const SUN_IN_CAMERA = new THREE.Vector3(-0.62, 0.7, 0.72).normalize();
+/** Seconds the sun takes to close most of the gap to where it should stand. */
+const SUN_LAG = 2.2;
 
 export function createView(): View {
   const cameraPosition = { value: new THREE.Vector3(0, 0, 3) };
@@ -105,6 +116,8 @@ export function createView(): View {
   const cloudFade = { value: 1 };
   const warning = { value: 0 };
   const surge = { value: 0 };
+  const sunTarget = new THREE.Vector3();
+  let sunPlaced = false;
 
   return {
     cameraPosition,
@@ -130,8 +143,17 @@ export function createView(): View {
       // than per-fragment in two shaders; the ground shadows share the value.
       const t = Math.min(Math.max((cameraDistance.value - 1.55) / (2.15 - 1.55), 0), 1);
       cloudFade.value = 0.25 + 0.75 * (t * t * (3 - 2 * t));
-      const angle = (tick / DAY_TICKS) * Math.PI * 2;
-      sunDirection.value.set(Math.cos(angle), 0.42, Math.sin(angle)).normalize();
+      sunTarget.copy(SUN_IN_CAMERA).transformDirection(camera.matrixWorld);
+      if (sunPlaced) {
+        sunDirection.value.lerp(sunTarget, 1 - Math.exp(-dtMs / 1000 / SUN_LAG));
+        // Half a turn in one frame puts the sun exactly opposite its target,
+        // and a lerp between opposites passes through nothing.
+        if (sunDirection.value.lengthSq() < 1e-3) sunDirection.value.copy(sunTarget);
+        sunDirection.value.normalize();
+      } else {
+        sunDirection.value.copy(sunTarget);
+        sunPlaced = true;
+      }
       // Simulation time, so clouds move at a rate a player can relate to the
       // tide clock. The flow is one-way: nothing here reaches simulation state.
       cloudTime.value = tick / 30;

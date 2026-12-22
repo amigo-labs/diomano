@@ -638,6 +638,8 @@ Everything that stands on the planet is built in `renderer/models.ts` from
 three's primitives and `mergeGeometries`; nothing is downloaded (§7.5). Two
 tiers, chosen once at start-up like the effects (§7.3):
 
+- Since the day look (below): `house` wears its whole roof in the owner's
+  colour, the hut its upper course of thatch, and the figure a hood.
 - **Tier 1** is the set the game shipped with — a cone is a conifer, a block is
   a house, the population is boxes (`villager-low.glb`) — because the §7.6
   floor is integrated graphics and a forest is up to 8,700 instances. Two
@@ -836,6 +838,29 @@ corner with no tolerance, and
 the shader derives swamp from it: a sum over 255 makes swamp negative, and a sum
 that never reaches 255 tints every cell with a material that is not there. Both
 are silent in the picture.
+
+## The day look (2026-12)
+
+What the story in `world.md` asked for, and what it replaced:
+
+- **A sky, not space** (`sky.ts`). Blue with clouds, on the far plane and drawn
+  after everything solid, so the half the planet covers costs nothing. As a
+  wave nears it turns to grey-green squall; it used to redden.
+- **The sun follows the viewer** (`view.ts`), up and to the left, with a lag.
+  §7.2 had it circle in four minutes, which kept the coast being worked in the
+  dark half the time. The terminator still exists, on the far side.
+- **The hand** (`handModel.ts`) is a signed distance field meshed once at load
+  by surface nets: earth with cracks that glow with mana, and moss. It hovers
+  behind and above the ring and touches nothing; what it holds hangs under it
+  as clods, more of them the fuller it is, rising while it digs and sinking
+  while it pours. The fingers bend in the vertex shader.
+- **The Nimmer** (`nimmer.ts`): 500 / 1400 / 3200 by tier, one draw call, all
+  movement in the vertex shader. They live only in water deep enough to kill,
+  within three cells of land and thickest at the shore, leap higher as the wave
+  comes, and gather where somebody has gone under. Not simulated.
+- **Colours**: the two teams were pushed apart from the ground (a redder orange,
+  a deeper blue) because daylight washed the old orange to yellow; soil is grass
+  whether or not it is fertile, and how green it is says how fertile.
 
 ## Verb effects
 

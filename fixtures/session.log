@@ -3,11 +3,12 @@
 seed 24301
 n 64
 terrain 0
-powers 247
+powers 255
 free_powers 0
 ai 0
 endless 0
 land_bridge 0
+reef 1
 waves 3
 telegraph_ticks 900
 impact_ticks 600

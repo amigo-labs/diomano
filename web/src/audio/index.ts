@@ -53,6 +53,8 @@ export interface Audio {
    * opponent's. With the event, it is placed where the verb landed.
    */
   verbSfx(verb: number, gain?: number, at?: Pick<VerbEventView, "face" | "x" | "y">): void;
+  /** The water took somebody. The caller limits how often. */
+  snatch(at: Pick<VerbEventView, "face" | "x" | "y">): void;
   /** Two falling dull pings: the diegetic "no" for a refused or empty cast. */
   refusal(): void;
   /** Earth being worked. Bumped per applied raise/lower, tuned to what moved. */
@@ -120,6 +122,33 @@ export function createAudio(localPlayer = 0): Audio {
       const tick = sim.e.dio_tick_count();
       ambience.sync(sim, camera, tick, dtMs);
       events.play(world, localPlayer);
+    },
+
+    snatch(at): void {
+      const s = ensure();
+      if (!s) return;
+      const p = place(at);
+      // Teeth, then the water closing: two dry clicks and a splash under them.
+      s.voice({ freq: 1500, freqEnd: 500, type: "square", gain: 0.05, decay: 0.03, ...p });
+      s.voice({
+        freq: 1250,
+        freqEnd: 420,
+        type: "square",
+        gain: 0.05,
+        decay: 0.03,
+        delay: 0.07,
+        ...p,
+      });
+      s.voice({
+        noise: true,
+        gain: 0.16,
+        attack: 0.01,
+        decay: 0.42,
+        delay: 0.05,
+        filter: { type: "bandpass", from: 1500, to: 380, q: 0.8 },
+        send: 0.25,
+        ...p,
+      });
     },
 
     verbSfx(verb, gainIn, at): void {
