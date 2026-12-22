@@ -18,7 +18,7 @@
  */
 
 import * as THREE from "three";
-import { CLOUD_NOISE_GLSL } from "./atmosphere";
+import { NOISE, NOISE_GLSL } from "./noise";
 import type { View } from "./view";
 
 /** Inside the camera's far plane, outside everything else. */
@@ -28,7 +28,7 @@ export function createSky(view: View): THREE.Mesh {
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    uniforms: { uTime: view.cloudTime, uWarning: view.warning },
+    uniforms: { uTime: view.cloudTime, uWarning: view.warning, uNoise: NOISE },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       varying vec3 vView;
@@ -47,10 +47,26 @@ export function createSky(view: View): THREE.Mesh {
       varying vec3 vView;
       uniform float uTime;
       uniform float uWarning;
-      ${CLOUD_NOISE_GLSL}
+      ${NOISE_GLSL}
+      /**
+       * Cumulus: big soft masses with ever smaller billows on them. The billows
+       * are noise folded at its midpoint, which is round where it is high and
+       * creased where it is low — the other way up it draws cobwebs. Each octave
+       * is turned against the last, or the lattice shows as straight edges.
+       */
       float bank(vec3 p) {
-        return dioNoise(p) * 0.5 + dioNoise(p * 2.1 + 7.0) * 0.27
-             + dioNoise(p * 4.3 + 3.0) * 0.15 + dioNoise(p * 8.9) * 0.08;
+        p = DIO_TURN * p;
+        float v = dioNoise(p) * 0.52;
+        p = DIO_TURN * p * 2.07 + 7.0;
+        v += dioNoise(p) * 0.27;
+        p = DIO_TURN * p * 2.11 + 3.0;
+        v += abs(2.0 * dioNoise(p) - 1.0) * 0.16;
+        p = DIO_TURN * p * 2.13 + 5.0;
+        return v + abs(2.0 * dioNoise(p) - 1.0) * 0.09;
+      }
+      float wisps(vec3 p) {
+        p = DIO_TURN * p;
+        return dioNoise(p * 21.0) * 0.045 + dioNoise(p * 47.0) * 0.025;
       }
       void main() {
         float y = normalize(vView).y;
@@ -58,13 +74,18 @@ export function createSky(view: View): THREE.Mesh {
         vec3 squall = mix(vec3(0.30, 0.37, 0.35), vec3(0.07, 0.13, 0.15), smoothstep(-0.34, 0.46, y));
         colour = mix(colour, squall, uWarning * 0.85);
         vec3 p = normalize(vDir) * 3.4 + vec3(uTime * 0.004, 0.0, uTime * 0.002);
-        float cover = smoothstep(0.52, 0.72, bank(p));
-        // A second sample a little way up the screen's own light: the top of a
-        // bank is lit and its underside is not.
-        float body = smoothstep(0.46, 0.86, bank(p + vec3(0.10, 0.16, 0.06)));
-        vec3 cloud = mix(vec3(0.95, 0.94, 0.90), vec3(0.52, 0.62, 0.72), body);
-        cloud = mix(cloud, vec3(0.20, 0.24, 0.24), uWarning * 0.8);
-        gl_FragColor = vec4(mix(colour, cloud, cover * 0.85), 1.0);
+        float density = bank(p) + wisps(p);
+        float cover = smoothstep(0.555, 0.640, density);
+        if (cover > 0.0) {
+          // How much cloud stands between here and the light: the top of a bank
+          // is lit and its underside is not.
+          float body = smoothstep(-0.10, 0.16, bank(p + vec3(0.10, 0.16, 0.06)) + 0.035 - density);
+          float thick = smoothstep(0.60, 0.80, density);
+          vec3 cloud = mix(vec3(1.00, 0.97, 0.91), vec3(0.50, 0.61, 0.74), clamp(body * 0.85 + thick * 0.45, 0.0, 1.0));
+          cloud = mix(cloud, vec3(0.20, 0.24, 0.24), uWarning * 0.8);
+          colour = mix(colour, cloud, cover * 0.92);
+        }
+        gl_FragColor = vec4(colour, 1.0);
       }
     `,
   });

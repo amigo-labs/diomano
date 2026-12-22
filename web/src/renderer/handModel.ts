@@ -22,7 +22,7 @@
  */
 
 import * as THREE from "three";
-import { CLOUD_NOISE_GLSL } from "./atmosphere";
+import { NOISE, NOISE_GLSL } from "./noise";
 
 type V3 = readonly [number, number, number];
 
@@ -262,6 +262,7 @@ export function handSkin(): HandSkin {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGrip = grip;
     shader.uniforms.uGlow = glow;
+    shader.uniforms.uNoise = NOISE;
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -291,7 +292,7 @@ export function handSkin(): HandSkin {
         uniform float uGlow;
         varying vec3 vHand;
         varying float vMoss;
-        ${CLOUD_NOISE_GLSL}
+        ${NOISE_GLSL}
         float handFbm(vec3 p) {
           return dioNoise(p) * 0.52 + dioNoise(p * 2.03 + 7.1) * 0.27
                + dioNoise(p * 4.12 + 3.7) * 0.14 + dioNoise(p * 8.3) * 0.07;

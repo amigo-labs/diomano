@@ -31,7 +31,9 @@ import { createIndicators } from "./renderer/indicators";
 import { createNimmer } from "./renderer/nimmer";
 import { cellDirection, createPlanet } from "./renderer/planet";
 import { createPost } from "./renderer/post";
+import { createResolution } from "./renderer/resolution";
 import { BASE_RADIUS, HEIGHT_TO_RADIUS } from "./renderer/scale";
+import { createSunShadow } from "./renderer/shadow";
 import { createSky } from "./renderer/sky";
 import { createVegetation } from "./renderer/vegetation";
 import { createView } from "./renderer/view";
@@ -70,12 +72,11 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: false, // FXAA in post instead (§7.3); cheaper on integrated GPUs
+    antialias: false, // The scene is drawn into a target of its own; see `post.ts`.
     powerPreference: "high-performance",
   });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.setSize(innerWidth, innerHeight, false);
-  // ACES tone mapping and subtle bloom (§7.3 tier 1).
+  const resolution = createResolution();
+  // Read by `post.ts`, which does the tone mapping in its last pass.
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -83,13 +84,13 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   const scene = new THREE.Scene();
   // Every shader's shared values live in one place; see `renderer/view.ts` for
   // the three features that broke when they were per-material copies.
-  const view = createView();
+  const view = createView(tier >= 2);
   // One keyboard, read by the hand (raise/lower, materials), the camera (orbit,
   // zoom) and the menu (space, and the modifiers the hub reports). Built before
   // any of them, because all three take it.
   const keys = createKeys();
   const camera = createCamera(canvas, keys);
-  const planet = createPlanet(sim, view, renderer.capabilities.getMaxAnisotropy());
+  const planet = createPlanet(sim, view, Math.min(renderer.capabilities.getMaxAnisotropy(), 8));
   const water = createWater(sim, view);
   const atmosphere = createAtmosphere(view, tier);
   const vegetation = createVegetation(sim, tier, view);
@@ -105,6 +106,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     nimmer.mesh,
   );
 
+  const shadow = tier >= 2 ? createSunShadow(view) : null;
   const post = createPost(renderer, scene, camera.camera, tier);
   const audio = createAudio(LOCAL_PLAYER);
   // The readouts §8 did not allow for, and the reason the deviation was worth
@@ -203,7 +205,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     // Re-read the device pixel ratio every time: dragging a window between a 1x and
     // a 2x display fires `resize` without changing `innerWidth`, and a stale
     // ratio renders the whole frame at the wrong resolution.
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * resolution.scale);
     renderer.setSize(innerWidth, innerHeight, false);
     camera.resize(innerWidth / innerHeight);
     post.resize(innerWidth, innerHeight);
@@ -545,6 +547,9 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     const outcome = sim.e.dio_outcome();
     if (outcome !== 0 && handledOutcome === 0) onMatchEnd(outcome);
 
+    // Before anything is drawn: resizing a canvas clears it.
+    if (resolution.frame(dtMs)) applySize();
+    shadow?.render(renderer, scene, tick);
     post.render();
   }
 
@@ -554,6 +559,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   // into a diagnosis.
   (window as unknown as { diomano: unknown }).diomano = {
     perf,
+    resolution,
     sim,
     renderer,
     scene,

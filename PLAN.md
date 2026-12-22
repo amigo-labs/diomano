@@ -145,9 +145,7 @@ Each step ended with its tests passing before the next began.
 - [x] Tier 2: instanced vegetation, water ripple, sun glitter
 - [x] Tier 2: night-side settlement lights, cloud shell with matching ground
       shadows (one shared noise function, not two)
-- [ ] Tier 2: single sun shadow map — **not implemented**, and the right thing
-      to leave: cloud shadows cover the large-scale case, and terrain
-      self-shadowing is exactly what will or will not fit on the §7.6 floor
+- [x] Tier 2: single sun shadow map (step 36)
 - [x] Draw calls: **7 at tier 2**, measured, against a `[START]` ceiling of 150
 - [x] Procedural audio: surf bed tracking real water movement, verb one-shots
 
@@ -1169,6 +1167,21 @@ Colleagues played it and did not understand it. What was found and changed:
 - [x] The Nimmer remodelled, rounder broadleaves
 - [ ] **Not measured: frame rate on real hardware.** Tier 2 has more triangles
       than before; only the software renderer has been seen drawing them
+
+### 36. The same world, better lit and cheaper
+
+- [x] Noise from one volume texture instead of hashes; surface maps fetched only
+      where they are seen (`docs/specs/rendering.md`, "What a fragment costs")
+- [x] Sun shadow map, MSAA and one grading pass at tier 2, resolution that
+      follows the frame time
+- [x] Ground that differs by kind: combed grass, rippled sand, jointed rock,
+      drifted snow
+- [x] A steep shore is rock, not sand
+- [x] Trees and bushes in clumps with clearings, standing on the drawn ground
+- [x] The Nimmer stay below the waterline, always
+- [x] Measured in the software renderer: every view cheaper than before, tier 1
+      by 40 to 69%, tier 2 by 8 to 43%
+- [ ] **Not measured: frame rate on real hardware**, as in step 35
 
 ## Next
 

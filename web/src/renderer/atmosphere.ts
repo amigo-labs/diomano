@@ -47,6 +47,7 @@
 
 import * as THREE from "three";
 import type { QualityTier } from "../main";
+import { NOISE, NOISE_GLSL } from "./noise";
 import { BASE_RADIUS } from "./scale";
 import type { View } from "./view";
 
@@ -77,7 +78,7 @@ export interface Atmosphere {
 }
 
 /**
- * 3D value noise, shared verbatim between the cloud shell and the terrain
+ * The noise (`noise.ts`) and the clouds made of it, shared verbatim between the cloud shell and the terrain
  * shader's ground shadows (§7.3 tier 2: "sample the same noise in the terrain
  * shader for ground shadows").
  *
@@ -86,31 +87,11 @@ export interface Atmosphere {
  * subtle enough to look like a lighting bug rather than a copy-paste one.
  */
 export const CLOUD_NOISE_GLSL = /* glsl */ `
-  // Not the classic product hash: fract(x*y*z*(x+y+z)) is symmetric under any
-  // permutation of the components — the noise field mirrored across the x=y,
-  // y=z and x=z planes — and it collapses to ~0 whenever one component lands
-  // near an integer, which drew regularly spaced dead bands through the grain,
-  // the bump and the clouds. This one (Hoskins-style) has neither defect.
-  float dioHash(vec3 p) {
-    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-    p += dot(p, p.yxz + 33.33);
-    return fract((p.x + p.y) * p.z);
-  }
-  float dioNoise(vec3 x) {
-    vec3 i = floor(x);
-    vec3 f = fract(x);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(mix(dioHash(i + vec3(0,0,0)), dioHash(i + vec3(1,0,0)), f.x),
-          mix(dioHash(i + vec3(0,1,0)), dioHash(i + vec3(1,1,0)), f.x), f.y),
-      mix(mix(dioHash(i + vec3(0,0,1)), dioHash(i + vec3(1,0,1)), f.x),
-          mix(dioHash(i + vec3(0,1,1)), dioHash(i + vec3(1,1,1)), f.x), f.y),
-      f.z);
-  }
+  ${NOISE_GLSL}
   /// Cloud cover at a point on the unit sphere, in 0..1.
   float dioClouds(vec3 dir, float t) {
     vec3 p = dir * 4.0 + vec3(t * 0.06, 0.0, t * 0.021);
-    float v = dioNoise(p) * 0.55 + dioNoise(p * 2.3) * 0.28 + dioNoise(p * 5.1) * 0.17;
+    float v = dioNoise(p) * 0.52 + dioNoise(p * 2.3) * 0.27 + dioNoise(p * 5.1) * 0.14 + dioNoise(p * 11.7) * 0.07;
     // Broken banks, not a veil. Cover much above a third hides the surface
     // the player has to read (§8), and white over a dark sea is milk.
     return smoothstep(0.74, 0.93, v);
@@ -421,6 +402,7 @@ export function createAtmosphere(view: View, tier: QualityTier): Atmosphere {
     uniforms: {
       uSunDirection: view.sunDirection,
       uTime: view.cloudTime,
+      uNoise: NOISE,
       uCloudFade: view.cloudFade,
       uCameraPosition: view.cameraPosition,
       uWarning: view.warning,
