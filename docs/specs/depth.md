@@ -289,5 +289,11 @@ Still open:
    two terrains without a land path, where nothing marches. The next lever
    is what it builds for the waves there, not how it defends.
 9. **Hard over normal** sits on the 75% gate with the swamp.
-10. **A sinking walker** has no effect of its own on screen; it simply
-    vanishes. The client would need the sim to export where walkers sank.
+10. ~~**A sinking walker** has no effect of its own on screen.~~ Done: the
+    simulation keeps a ring of losses (`dio_losses_ptr`), and the client
+    throws a splash, plays a bite and counts the lost in a banner.
+11. **Drowning as a weapon.** Since water kills (`simulation.md`), digging the
+    ground out from under the other side's people below sea level, or a flood
+    on a crowded beach, takes them. The scripted opponent does not aim for it;
+    whether a person finds it and whether it is fair is a question for a
+    playtest.

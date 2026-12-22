@@ -60,7 +60,7 @@ const HULLYEAH = "hullyeah-3d@0.4.0";
  */
 const MODELS = [
   { name: "hut", file: "hut.forma", budget: 320, crease: 40 },
-  { name: "house", file: "house.forma", budget: 400, crease: 40 },
+  { name: "house", file: "house.forma", budget: 420, crease: 40 },
   { name: "keep", file: "keep.forma", budget: 440, crease: 40 },
   { name: "wall", file: "wall.forma", budget: 130, crease: 40 },
   // A compound, authored at its own size and brought down to the footprint

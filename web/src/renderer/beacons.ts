@@ -46,7 +46,7 @@ export function createBeacons(sim: Sim): Beacons {
   const cell = (Math.PI * 0.5 * BASE_RADIUS) / sim.N;
   const geometry = new THREE.CylinderGeometry(cell * 0.3, cell * 0.55, HEIGHT, 12, 1, true);
   geometry.translate(0, HEIGHT / 2, 0);
-  const ringGeometry = new THREE.RingGeometry(cell * 3.1, cell * 3.4, 48);
+  const ringGeometry = new THREE.RingGeometry(cell * 3.2, cell * 3.38, 48);
   ringGeometry.rotateX(-Math.PI / 2);
   const up = new THREE.Vector3(0, 1, 0);
   const homes: { face: number; x: number; y: number }[] = [];
@@ -56,7 +56,7 @@ export function createBeacons(sim: Sim): Beacons {
       fragmentShader: FRAGMENT,
       uniforms: {
         uColour: { value: new THREE.Color(...teamColour(SETTLEMENT_TEAM, owner)) },
-        uGain: { value: 0.8 },
+        uGain: { value: 0.3 },
       },
       transparent: true,
       blending: THREE.AdditiveBlending,

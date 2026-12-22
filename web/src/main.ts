@@ -145,6 +145,9 @@ interface RawExports {
 
   dio_verb_events_ptr(): number;
   dio_verb_events_written(): number;
+  /** Walkers lost to water or swamp: the same ring layout as the verb events. */
+  dio_losses_ptr(): number;
+  dio_losses_written(): number;
 
   dio_log_ptr(): number;
   dio_log_capacity(): number;
@@ -277,6 +280,11 @@ export interface Sim {
    * something, since the client sees its own commands but not theirs.
    */
   verbEvents(sinceWritten: number): { events: VerbEventView[]; written: number };
+  /**
+   * Walkers that water or a swamp took since `sinceWritten`, read the same way.
+   * `player` is whose they were; `verb` is 0 for water and 1 for a swamp.
+   */
+  losses(sinceWritten: number): { events: VerbEventView[]; written: number };
   stateHash(): bigint;
 }
 
@@ -339,6 +347,33 @@ export async function loadSim(
     e.dio_verb_events_ptr(),
     verbEventCapacity * verbEventStride,
   );
+
+  const lossBytes = new DataView(buf, e.dio_losses_ptr(), verbEventCapacity * verbEventStride);
+  /** The entries of one ring written since `sinceWritten`. */
+  const readEvents = (
+    bytes: DataView,
+    written: number,
+    sinceWritten: number,
+  ): { events: VerbEventView[]; written: number } => {
+    if (written === sinceWritten) return { events: noEvents, written };
+    const events: VerbEventView[] = [];
+    // Clamp to the ring: a caller more than a full ring behind has lost the
+    // oldest events, and reading them anyway would replay stale ones as new.
+    const first = Math.max(sinceWritten, written - verbEventCapacity);
+    for (let seq = first; seq < written; seq++) {
+      const o = (seq % verbEventCapacity) * verbEventStride;
+      events.push({
+        face: bytes.getUint8(o + VERB_EVENT.FACE),
+        x: bytes.getUint8(o + VERB_EVENT.X),
+        y: bytes.getUint8(o + VERB_EVENT.Y),
+        verb: bytes.getUint8(o + VERB_EVENT.VERB),
+        player: bytes.getUint8(o + VERB_EVENT.PLAYER),
+        modifier: bytes.getUint8(o + VERB_EVENT.MODIFIER),
+        radius: bytes.getUint8(o + VERB_EVENT.RADIUS),
+      });
+    }
+    return { events, written };
+  };
 
   /**
    * Reused `WalkerView` objects. See `walkers()` for why.
@@ -482,27 +517,8 @@ export async function loadSim(
       return pickupLive;
     },
 
-    verbEvents(sinceWritten: number): { events: VerbEventView[]; written: number } {
-      const written = e.dio_verb_events_written() >>> 0;
-      if (written === sinceWritten) return { events: noEvents, written };
-      const events: VerbEventView[] = [];
-      // Clamp to the ring: a caller more than a full ring behind has lost the
-      // oldest events, and reading them anyway would replay stale ones as new.
-      const first = Math.max(sinceWritten, written - verbEventCapacity);
-      for (let seq = first; seq < written; seq++) {
-        const o = (seq % verbEventCapacity) * verbEventStride;
-        events.push({
-          face: verbEventBytes.getUint8(o + VERB_EVENT.FACE),
-          x: verbEventBytes.getUint8(o + VERB_EVENT.X),
-          y: verbEventBytes.getUint8(o + VERB_EVENT.Y),
-          verb: verbEventBytes.getUint8(o + VERB_EVENT.VERB),
-          player: verbEventBytes.getUint8(o + VERB_EVENT.PLAYER),
-          modifier: verbEventBytes.getUint8(o + VERB_EVENT.MODIFIER),
-          radius: verbEventBytes.getUint8(o + VERB_EVENT.RADIUS),
-        });
-      }
-      return { events, written };
-    },
+    verbEvents: (since) => readEvents(verbEventBytes, e.dio_verb_events_written() >>> 0, since),
+    losses: (since) => readEvents(lossBytes, e.dio_losses_written() >>> 0, since),
 
     stateHash(): bigint {
       return (BigInt(e.dio_state_hash_hi() >>> 0) << 32n) | BigInt(e.dio_state_hash_lo() >>> 0);

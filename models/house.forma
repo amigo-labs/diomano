@@ -1,6 +1,6 @@
 # A timber-framed house: a stone plinth, plaster between posts and rails, a
 # gable roof that overhangs the eaves, a chimney through it, shuttered windows,
-# and the side's colour twice — a ridge board along the top for the view from
+# and the side's colour twice — the tiles of the whole roof for the view from
 # above, a banner beside the door for the view from the side.
 # Z is up, -Y is the front, the ridge runs along X.
 
@@ -19,6 +19,10 @@ rails = timber(box(0.90, 0.025, 0.04, at=[(0, -0.325, 0.30), (0, 0.325, 0.30)]))
 plates = timber(box(0.90, 0.03, 0.05, at=[(0, -0.325, 0.50), (0, 0.325, 0.50)]))
 braces = timber(box(0.025, 0.66, 0.04, at=[(-0.445, 0, 0.30), (0.445, 0, 0.30)]))
 
+# The diagonals that make it half-timbered, on the front and the back.
+crosses = timber(box(0.035, 0.02, 0.30, rot=(0, 38, 0), at=[(-0.33, -0.325, 0.19), (-0.33, 0.325, 0.19)])
+  | add(box(0.035, 0.02, 0.30, rot=(0, -38, 0), at=[(0.33, -0.325, 0.40), (0.33, 0.325, 0.40)])))
+
 # The gables: the wall carried up into the roof, with a king post on each.
 _gable = extrude2d([(-0.33, 0), (0.33, 0), (0, 0.36)], -0.44, 0.44)
 gables = _gable | rot(90, 0, 90) | move(0, 0, 0.52)
@@ -30,9 +34,8 @@ _chevron = extrude2d(
   [(-0.47, -0.07), (0, 0.44), (0.47, -0.07), (0.47, -0.01), (0, 0.50), (-0.47, -0.01)],
   -0.52, 0.52)
 roof = _chevron | rot(90, 0, 90) | move(0, 0, 0.52)
-  | mat("tile", color=(0.72, 0.36, 0.23))
-ridge = box(1.08, 0.07, 0.05, at=(0, 0, 1.015))
   | mat("team", color=(1, 1, 1))
+ridge = timber(box(1.08, 0.07, 0.05, at=(0, 0, 1.015)))
 
 chimney = box(0.13, 0.13, 0.42, at=(0.24, 0.14, 0.86))
   | mat("stone", color=(0.58, 0.56, 0.50))

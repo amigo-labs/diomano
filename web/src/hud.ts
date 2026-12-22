@@ -92,6 +92,10 @@ const HINT_LAST_MS = 12000;
 /** Fewest ms between two "a settlement of yours fell" banners. */
 const FELL_BANNER_GAP_MS = 30000;
 
+/** `LOST_TO_WATER` in the simulation, and how long to wait for more of the same. */
+const LOST_TO_WATER = 0;
+const TAKEN_SETTLE_MS = 900;
+
 /** How a single wave went, from the local player's side. */
 export type WaveResult = "won" | "lost" | "draw";
 
@@ -105,9 +109,14 @@ export interface Hud {
    * Per-frame refresh. `events` are the verbs the simulation *applied* this
    * frame — the same list `effects.ts` and the audio feedback read, so a
    * coaching hint retires on what the sim did and not on what was asked for.
-   * `world` is this frame's population diff (`worldEvents.ts`).
+   * `world` is this frame's population diff (`worldEvents.ts`), `losses` the
+   * people water or a swamp took.
    */
-  sync(events: readonly VerbEventView[], world: readonly WorldEvent[]): void;
+  sync(
+    events: readonly VerbEventView[],
+    world: readonly WorldEvent[],
+    losses: readonly VerbEventView[],
+  ): void;
   /** A transient centred line: tide phases, volume changes. */
   banner(text: string): void;
   /**
@@ -223,6 +232,9 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   /** Whether "your people founded a settlement" has been said this match. */
   let foundedSaid = false;
   let lastFellBanner = -FELL_BANNER_GAP_MS;
+  /** People the water took and no banner has said yet: yours, theirs. */
+  const taken: [number, number] = [0, 0];
+  let lastTaken = 0;
 
   // The lesson, one step at a time. Each waits for the one before it and says
   // what to do *and what it is for*: the old hints named buttons, and people
@@ -253,7 +265,7 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   let step = 0;
   /** Not timed: the ebb has bared the reef, and the army can cross. */
   const reefHint: Hint = {
-    text: "Ebbe! Das Riff zum Gegner liegt frei. Leertaste über seinem Dorf, dann Magnet: Dein Volk zieht in den Kampf.",
+    text: "Ebbe! Das Riff zum Gegner liegt frei. Leertaste über seinem Dorf, dann Magnet: Dein Volk zieht los. Wer im Wasser landet, gehört den Nimmern.",
     done: false,
   };
   let reefWasOpen = false;
@@ -266,7 +278,7 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
    * outlived it on a fast one.
    */
   const waveHint: Hint = {
-    text: "Die Welle kommt: Rot schraffiertes Land geht unter. Wer danach mehr Land hat, gewinnt sie.",
+    text: "Die Welle kommt, und mit ihr die Nimmer. Rot schraffiertes Land geht unter, und wer am Ufer steht, den holen sie. Mach die Küste höher!",
     done: false,
   };
   /** Whether the first telegraph has begun, so `waveHint` is due. */
@@ -374,7 +386,11 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   };
 
   return {
-    sync(events: readonly VerbEventView[], world: readonly WorldEvent[]): void {
+    sync(
+      events: readonly VerbEventView[],
+      world: readonly WorldEvent[],
+      losses: readonly VerbEventView[],
+    ): void {
       const now = performance.now();
 
       const mana = sim.e.dio_mana(player);
@@ -484,6 +500,26 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
         }
       }
 
+      // Who the water took, counted until it has stopped taking and then said
+      // once: a wave drowns people over a second or two, and a line per head
+      // would be a ticker.
+      for (const loss of losses) {
+        if (loss.verb !== LOST_TO_WATER) continue;
+        taken[loss.player === player ? 0 : 1] += 1;
+        lastTaken = now;
+      }
+      if (taken[0] + taken[1] > 0 && now >= bannerUntil && now - lastTaken > TAKEN_SETTLE_MS) {
+        const ours = taken[0] > 0;
+        const n = ours ? taken[0] : taken[1];
+        const whose = ours ? "aus deinem Volk" : "aus dem anderen Volk";
+        showBanner(
+          `Die Nimmer haben ${n === 1 ? "jemanden" : n} ${whose} geholt`,
+          ours ? "lost" : "",
+        );
+        taken[0] = 0;
+        taken[1] = 0;
+      }
+
       const tick = sim.e.dio_tick_count();
       if (tick - lastTerritoryTick >= TERRITORY_EVERY) {
         lastTerritoryTick = tick;
@@ -572,6 +608,7 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       foundedSaid = false;
       lastFellBanner = -FELL_BANNER_GAP_MS;
       armedAt = 0;
+      taken.fill(0);
       // The tick is about to go back to zero. A sample stamp from the old match
       // would keep `tick - lastTerritoryTick` negative — and the bar showing the
       // previous match's territory — until the new match outlasted the old.

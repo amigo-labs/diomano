@@ -206,8 +206,8 @@ const FRAGMENT_SHADER = /* glsl */ `
     float depth = max(vSigned, 0.0);
     vec3 extinction = vec3(0.055, 0.022, 0.012);
     vec3 transmit = exp(-extinction * depth * 0.55);
-    vec3 shallow = vec3(0.07, 0.28, 0.30);
-    vec3 deep = vec3(0.02, 0.07, 0.16);
+    vec3 shallow = vec3(0.045, 0.50, 0.44);
+    vec3 deep = vec3(0.012, 0.13, 0.27);
     vec3 body = mix(deep, shallow, transmit);
     float day = max(dot(n, uSunDirection), 0.0);
     // The clouds shade the sea as they shade the land (planet.ts): a shadow
@@ -218,7 +218,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     }
     day *= shadow;
     vec3 sun = dioSunColour(dot(up, uSunDirection));
-    body *= 0.45 + day * 0.70 * sun / vec3(1.16, 1.08, 0.86);
+    body *= 0.55 + day * 0.80 * sun / vec3(1.16, 1.08, 0.86);
 
     body = mix(body, body * mix(uGodB, uGodA, clamp(vInfluence * 0.5 + 0.5, 0.0, 1.0)),
                min(abs(vInfluence) * 0.5, 0.14));

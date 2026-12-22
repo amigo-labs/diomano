@@ -1133,6 +1133,22 @@ Colleagues played it and did not understand it. What was found and changed:
 - [ ] **Not measured: people.** Scripts say the lesson can win; only somebody
       new to the game can say whether they understood it
 
+### 33. Two hands, and what is in the water
+
+- [x] The story (`docs/specs/world.md`), on the title card and in the hints
+- [x] **Water kills.** Whoever the sea reaches is lost, and while a wave is in
+      so is whoever stands on the shore (`docs/specs/simulation.md`). Fixtures
+      re-recorded. `sweep --profile mirror`: hard still beats normal beats easy
+      12 of 12; no style moved by more than one match in twelve. The idle player
+      still loses 6 of 6
+- [x] The day look: sky, light, sea, the hand of earth, the Nimmer, roofs and
+      hoods in the side's colour (`docs/specs/rendering.md`, "The day look")
+- [x] Losses are shown and heard: a splash, a bite, a banner with the count
+- [ ] **Not measured: frame rate on real hardware.** The software renderer says
+      sky and swarm are small beside the terrain shader; it cannot say what an
+      integrated GPU makes of them
+- [ ] **Not measured: people**, as in step 32
+
 ## Next
 
 Phase 7's remaining half is transport and signalling, and it is gated on

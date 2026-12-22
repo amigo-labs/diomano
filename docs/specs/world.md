@@ -8,6 +8,30 @@ Implemented by `crates/diomano-sim/src/{world,seams}.rs`.
 
 ---
 
+## The story: two hands
+
+Told to the player in five sentences on the title card, and the reason the
+world looks the way it does. In full:
+
+> Am Anfang war nur Wasser, und im Grund schliefen die Nimmer.
+>
+> Dann kam ein Gott und hob mit beiden Händen Land aus dem Meer. Er nahm dafür
+> den Grund, auf dem sie schliefen. Danach war er so müde, dass er sich
+> hinlegte und zur Welt wurde. Nur seine Hände blieben wach.
+>
+> Jede Hand fand ein Volk, das sie liebte. Und jede begann, der anderen die
+> Erde wegzunehmen.
+>
+> Die Nimmer sind aufgewacht. Sie sind klein, sie sind viele, und sie wollen
+> ihren Grund zurück. Dreimal holt das Meer Luft, dann kommen sie mit der Welle.
+>
+> Für beide Völker reicht die Erde nicht. Du bist eine der Hände.
+
+Each sentence stands for a rule: the hand is the interface, earth is finite and
+moved rather than made, there are three waves, and water kills. The Nimmer
+themselves are drawn and not simulated (`web/src/renderer/nimmer.ts`); the rule
+they stand for is `World::drowns`, in `simulation.md`, "Water kills".
+
 ## Why not an icosphere
 
 A geodesic sphere has 12 pentagonal cells, breaking the uniform neighbour count.

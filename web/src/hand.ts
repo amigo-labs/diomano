@@ -43,8 +43,7 @@ import * as THREE from "three";
 import type { OrbitCamera } from "./camera";
 import { CODE, type Keys } from "./keys";
 import type { Sim } from "./main";
-import { mergeGeometries, withTransform } from "./renderer/geometry";
-import { taperedBox } from "./renderer/models";
+import { handGeometry, handSkin } from "./renderer/handModel";
 import { cellDirection, pickCell } from "./renderer/planet";
 import { BASE_RADIUS, HEIGHT_TO_RADIUS } from "./renderer/scale";
 import { MOD, POWER, VERB } from "./verbs";
@@ -59,6 +58,11 @@ import { MOD, POWER, VERB } from "./verbs";
  * a hold feel identical.
  */
 const HOLD_TICKS = 2;
+
+/** How many cells one unit of the hand model spans: about four from heel to tip. */
+const HAND_CELLS = 2.7;
+/** The most clods that hang under a full hand. */
+const CLODS = 22;
 
 export interface Target {
   face: number;
@@ -129,180 +133,23 @@ export function createHand(
 ): Hand {
   const group = new THREE.Group();
 
-  // The hand itself.
-  //
-  // It used to be a sphere, and a sphere is a perfectly good matter gauge and
-  // not a hand: the game is called `dio` + `mano` and its whole interface is
-  // supposed to be one. So: a palm with four fingers and a thumb — the palm
-  // out of boxes, the fingers out of rounded segments — merged into **two**
-  // meshes rather than eleven, which is what lets
-  // it grip for one extra draw call instead of ten.
-  //
-  // The split is the knuckle line. Everything proximal to it — palm, thumb
-  // base, the first segment of each finger — never moves relative to the wrist,
-  // so it is one static mesh. Everything distal is a second mesh whose origin
-  // *is* the knuckle line, so rotating that one group about its local X closes
-  // every fingertip at once. A hand curling is very nearly a single hinge.
-  const HAND = {
-    /** Palm: wider than it is long, and thin. Seen from above, that reads. */
-    palm: [0.9, 0.22, 0.8] as const,
-    /** Fingers, as [lateral offset, proximal length, distal length, splay]. */
-    fingers: [
-      [-0.33, 0.3, 0.26, -0.2],
-      [-0.11, 0.34, 0.3, -0.06],
-      [0.11, 0.33, 0.29, 0.06],
-      [0.31, 0.28, 0.23, 0.2],
-    ] as const,
-    thickness: 0.15,
-  };
-  /** Where the knuckles are, in local units: the palm's leading edge. */
-  const KNUCKLE_Z = -HAND.palm[2] / 2;
+  // The hand itself: `renderer/handModel.ts`. Opaque, so it is drawn with the
+  // ground and the depth buffer sorts it against the sea; and it touches
+  // nothing. A god does not dig: the open hand hovers behind and above the cell
+  // it works, and the earth comes up to it.
+  const skin = handSkin();
+  const palm = new THREE.Mesh(handGeometry(), skin.material);
 
-  const proximalParts: THREE.BufferGeometry[] = [];
-  const distalParts: THREE.BufferGeometry[] = [];
-
-  /**
-   * A segment of finger: a capsule that narrows toward its tip, `w` wide and
-   * `h` thick, laid along -z from the origin over `length`.
-   *
-   * It was a tapered box, and five fingers of tapered boxes under a lit,
-   * translucent material read as a rake — every flat side caught the sun on its
-   * own and the edges between them were the brightest thing on the hand. A
-   * lathe of a rounded profile has no edges to catch it: a quarter circle at
-   * each end, the radius narrowing by `taper` from root to tip, and smooth
-   * normals. Built standing on y with a unit-wide cross-section, then squashed
-   * to `w` by `h` and laid forward by a quarter turn about x, which is the
-   * direction the fingers run from the knuckle line. 112 triangles.
-   */
-  const segment = (w: number, length: number, h: number, taper: number): THREE.BufferGeometry => {
-    const root = Math.min(w, h) / 2;
-    const tip = root * taper;
-    const outline: THREE.Vector2[] = [];
-    for (let k = 0; k <= 3; k++) {
-      const a = -Math.PI / 2 + (k * Math.PI) / 6;
-      outline.push(new THREE.Vector2(0.5 * Math.cos(a), root * (1 + Math.sin(a))));
-    }
-    for (let k = 0; k <= 3; k++) {
-      const a = (k * Math.PI) / 6;
-      outline.push(new THREE.Vector2(0.5 * taper * Math.cos(a), length - tip * (1 - Math.sin(a))));
-    }
-    // `LatheGeometry` emits an exact zero radius as a pole of degenerate
-    // triangles, and smooths the normals round it; both are what a fingertip
-    // wants.
-    return withTransform(new THREE.LatheGeometry(outline, 8), (g) => {
-      g.scale(w, 1, h);
-      g.rotateX(-Math.PI / 2);
-    });
-  };
-
-  /** A knuckle: a squashed sphere on the knuckle line, `size` `[w, h, d]`. 80 triangles. */
-  const knuckle = (w: number, h: number, d: number): THREE.BufferGeometry =>
-    withTransform(new THREE.SphereGeometry(0.5, 8, 6), (g) => g.scale(w, h, d));
-
-  proximalParts.push(
-    withTransform(new THREE.BoxGeometry(HAND.palm[0], HAND.palm[1], HAND.palm[2]), (g) => {
-      // A cupped palm: the heel sits a little lower than the knuckles, which is
-      // most of what stops a box reading as a box.
-      g.rotateX(-0.12);
-    }),
-    // The heel of the hand: a second, lower pad behind the palm, so the
-    // underside has the two planes a palm has rather than one.
-    withTransform(new THREE.BoxGeometry(HAND.palm[0] * 0.78, HAND.palm[1] * 0.9, 0.3), (g) => {
-      g.rotateX(-0.2);
-      g.translate(0, -0.05, HAND.palm[2] / 2 - 0.08);
-    }),
+  // What the hand carries, as clods hanging in the air under the palm — more of
+  // them the more it holds. The matter budget of §4.2, shown as matter.
+  const fill = new THREE.InstancedMesh(
+    clodGeometry(),
+    new THREE.MeshLambertMaterial({ color: 0xc9a06a }),
+    CLODS,
   );
-  for (const [offset, proximal, distal, splay] of HAND.fingers) {
-    // The proximal segment runs forward from the knuckle line, splayed, and
-    // narrows a little toward the joint.
-    proximalParts.push(
-      withTransform(segment(HAND.thickness, proximal, HAND.thickness * 0.85, 0.88), (g) => {
-        g.rotateY(splay);
-        g.translate(offset, 0.01, KNUCKLE_Z);
-      }),
-      // The knuckle itself, a slightly larger bulge on the line: what makes a
-      // finger read as jointed rather than as a stick.
-      withTransform(
-        knuckle(HAND.thickness * 1.08, HAND.thickness * 0.95, HAND.thickness * 0.9),
-        (g) => {
-          g.rotateY(splay);
-          g.translate(offset, 0.02, KNUCKLE_Z);
-        },
-      ),
-    );
-    // The distal segment is authored *relative to the knuckle line*, because
-    // that is where its group's origin will be. It tapers to the fingertip,
-    // and carries a nail plate on its back.
-    distalParts.push(
-      withTransform(segment(HAND.thickness * 0.86, distal, HAND.thickness * 0.72, 0.7), (g) => {
-        g.rotateY(splay);
-        g.translate(offset, 0.01, -proximal);
-      }),
-      withTransform(new THREE.BoxGeometry(HAND.thickness * 0.42, 0.012, distal * 0.36), (g) => {
-        g.translate(0, HAND.thickness * 0.72 * 0.44, -distal * 0.74);
-        g.rotateY(splay);
-        g.translate(offset, 0.01, -proximal);
-      }),
-    );
-  }
-  // The thumb, off the side and angled forward — the one part that makes a hand
-  // read as a hand rather than as a mitten. Its base is a wedge of the palm.
-  proximalParts.push(
-    withTransform(taperedBox(0.26, 0.2, 0.3, 0.6), (g) => {
-      g.rotateZ(-Math.PI / 2);
-      g.rotateY(0.5);
-      g.translate(-HAND.palm[0] / 2 + 0.1, -0.02, KNUCKLE_Z + 0.42);
-    }),
-    withTransform(segment(HAND.thickness * 1.15, 0.34, HAND.thickness, 0.9), (g) => {
-      g.rotateY(0.95);
-      g.translate(-HAND.palm[0] / 2 + 0.04, 0.0, KNUCKLE_Z + 0.3);
-    }),
-  );
-  distalParts.push(
-    withTransform(segment(HAND.thickness, 0.26, HAND.thickness * 0.8, 0.68), (g) => {
-      g.rotateY(0.95);
-      g.translate(-HAND.palm[0] / 2 + 0.04, 0.0, KNUCKLE_Z + 0.3 - 0.34);
-      // Back into knuckle-relative space, like the fingers.
-      g.translate(0, 0, -KNUCKLE_Z);
-    }),
-  );
-
-  // `depthWrite: false` is load-bearing, and was before the hand had fingers.
-  // The hand is a translucent shell with the fill strictly inside it; three
-  // sorts two transparent meshes at the same position by creation order, so the
-  // shell drew first, wrote its front-face depth, and the fill failed the depth
-  // test entirely. The one diegetic readout §4.2 asks for — how much matter am
-  // I holding — was being z-rejected by its own container.
-  // Lit, not flat.
-  //
-  // The sphere this replaced was a `MeshBasicMaterial`, and unlit was right for
-  // a sphere: a sphere has one silhouette and no interior form to describe. A
-  // hand is nothing *but* interior form, and five flat-shaded boxes at one
-  // uniform colour composite into a single pale trapezoid — the first build of
-  // this read as a plate, not as a hand, and no amount of resizing fixed it.
-  //
-  // Lambert against the scene's own sun carves the palm from the fingers.
-  // `emissive` keeps the floor up so the hand never goes dark against dark
-  // ground, which is what unlit was protecting; the mana glow rides on the
-  // emissive rather than on the opacity now.
-  const skin = new THREE.MeshLambertMaterial({
-    color: 0xffe6c2,
-    emissive: new THREE.Color(0xfff0d8),
-    transparent: true,
-    opacity: 0.62,
-    depthWrite: false,
-  });
-  const palm = new THREE.Mesh(mergeGeometries(proximalParts), skin);
-  const knuckles = new THREE.Group();
-  const distal = new THREE.Mesh(mergeGeometries(distalParts), skin);
-  knuckles.position.set(0, 0, KNUCKLE_Z);
-  knuckles.add(distal);
-  palm.add(knuckles);
-
-  const fill = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 20, 14),
-    new THREE.MeshBasicMaterial({ color: 0xc9a06a, transparent: true, opacity: 0.85 }),
-  );
+  fill.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  fill.frustumCulled = false;
+  fill.count = 0;
   // A ring on the ground showing the brush footprint, so the player knows what
   // a drag will touch before it touches it.
   const ring = new THREE.Mesh(
@@ -336,10 +183,10 @@ export function createHand(
   // Named for the tools: the beacons over the homes draw rings too.
   ring.name = "footprint";
   group.add(palm, fill, ring);
-  // After the sea. Both are transparent, three sorts them by distance from the
-  // *object's* origin, and the sea's is the planet's centre: over water the
-  // hand was drawn first and the ocean painted over it.
-  for (const part of [palm, distal, fill, ring, ...motes]) part.renderOrder = 10;
+  // After the sea. The ring is transparent like the sea, three sorts the two by
+  // distance from the *object's* origin, and the sea's is the planet's centre:
+  // over water the ring was drawn first and the ocean painted over it.
+  for (const part of [ring, ...motes]) part.renderOrder = 10;
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2(0, 0);
@@ -372,6 +219,8 @@ export function createHand(
    * consumed by the next tick that has a target.
    */
   let pendingTap = 0;
+  let clodPhase = 0;
+  const clod = new THREE.Object3D();
   /** Ticks until the held key may take its next step. */
   let holdCooldown = 0;
   /** Whether the current sculpt run has already sent its one tracked step. */
@@ -685,13 +534,9 @@ export function createHand(
       // Interpolated towards, so the hand glides rather than snapping between
       // cell centres — the only place `alpha` is used, and purely cosmetic.
       position.lerp(targetPosition, 0.25 + alpha * 0.25);
-      palm.position.copy(position);
-
       const cellScale = (Math.PI * 0.5 * BASE_RADIUS) / sim.N;
-      // Wider than the sphere it replaced. A sphere of radius 1.5 cells reads
-      // at that size; a palm 0.9 units across at the same scale is barely a
-      // cell wide, and a hand you cannot see is not an interface.
-      palm.scale.setScalar(cellScale * 2.2);
+      const size = cellScale * HAND_CELLS;
+      palm.scale.setScalar(size);
 
       // Which way the hand points.
       //
@@ -715,26 +560,23 @@ export function createHand(
         handBasis.makeBasis(handX, dir, handZ);
         palm.quaternion.setFromRotationMatrix(handBasis);
       }
+      // Above the ring and towards the viewer, so the fingers end over the cell
+      // instead of the hand covering it.
+      palm.position
+        .copy(position)
+        .addScaledVector(dir, size * 0.62)
+        .addScaledVector(handZ, size * 0.5);
 
       // How full the hand is, straight from the simulation. This is the matter
       // budget of pillar 4, shown as a volume rather than as a number — and now
       // it is held *in the palm*, which is where a hand holds things.
       const amount = sim.e.dio_hand_amount(player);
       const carried = amount / capacity;
-      const held = Math.cbrt(Math.max(carried, 0.001));
-      fill.position.copy(position).addScaledVector(dir, cellScale * 0.1);
-      fill.scale.setScalar(cellScale * 0.62 * held);
-
-      // The grip. Closed while the hand is working and in proportion to what it
-      // holds, open when it is not — the same information the fill already
-      // carries, in the shape of the thing carrying it, which is what §4.2 means
-      // by diegetic. Eased rather than set, so a drag does not snap the fingers.
-      // Never quite flat, even at rest: a hand with straight fingers is a
-      // paddle, and the resting curl is what gives the fingertips a silhouette
-      // of their own from directly above.
-      const wanted = sculptDirection() !== 0 ? 1.0 : 0.16 + carried * 0.6;
-      grip += (wanted - grip) * (0.18 + alpha * 0.12);
-      knuckles.rotation.x = -grip * 1.15;
+      // The fingers bend while the hand works and open again when it stops.
+      // Eased rather than set, so a drag does not snap them.
+      const working = sculptDirection() !== 0;
+      grip += ((working ? 1 : 0.12) - grip) * (0.18 + alpha * 0.12);
+      skin.grip.value = grip;
       // What the hand holds — or, while it holds nothing, what `F` would take
       // from the cell it is over. The same rule the simulation applies on the
       // press, read from the simulation, so the preview cannot disagree with
@@ -744,11 +586,10 @@ export function createHand(
           ? sim.e.dio_hand_material(player)
           : sim.e.dio_material_under(current.face, current.x, current.y);
       const materialColour = material === 1 ? 0x4fa8d8 : material === 2 ? 0xff6a2a : 0xc9a06a;
-      const mat = fill.material as THREE.MeshBasicMaterial;
-      mat.color.setHex(materialColour);
+      const mat = fill.material as THREE.MeshLambertMaterial;
+      mat.color.setHex(material === 0 ? 0x7a5232 : materialColour);
       // And on the footprint ring, which is the only place it can be read with
-      // an *empty* hand: the fill is a volume, so at zero carried it is a dot
-      // the size of a nail. Over the sea the ring turns blue before anything is
+      // an *empty* hand: there are no clods to colour then. Over the sea the ring turns blue before anything is
       // pressed — that is how the player learns the hand is a pipette.
       (ring.material as THREE.MeshBasicMaterial).color.setHex(materialColour);
 
@@ -762,24 +603,41 @@ export function createHand(
       const mana = sim.e.dio_mana(player);
       const glow = Math.min(Math.sqrt(mana / pulseThreshold), 1);
       const pulse = mana >= pulseThreshold ? Math.sin(now / 240) * 0.06 : 0;
-      const palmMat = palm.material as THREE.MeshLambertMaterial;
       if (now < flashUntil) {
         // The refusal: a dull red dip, unmistakably "no" without a toast.
-        palmMat.color.setHex(0x8f2c1e);
-        palmMat.emissive.setHex(0xb03a2a);
-        palmMat.opacity = 0.72;
+        skin.material.color.setHex(0xd8513a);
+        skin.material.emissive.setHex(0x5a1408);
       } else {
-        palmMat.color.setHex(0xffe6c2);
-        // The mana glow rides the emissive floor rather than the opacity: a
-        // hand made of thin boxes needs its *shape* at every mana level, and
-        // fading the shape out to show a low balance costs more than it says.
-        palmMat.emissive.setRGB(
-          0.3 + glow * 0.55 + pulse,
-          0.28 + glow * 0.5 + pulse,
-          0.24 + glow * 0.42 + pulse,
-        );
-        palmMat.opacity = 0.62 + glow * 0.2;
+        skin.material.color.setHex(0xffffff);
+        skin.material.emissive.setHex(0x000000);
       }
+      // The mana runs in the cracks of the hand.
+      skin.glow.value = glow * glow * 1.5 + pulse * 4;
+
+      // The clods: a loose column between the ground and the palm. They drift
+      // up while the hand digs and down while it pours.
+      const count = amount > 0 ? Math.max(2, Math.round(Math.sqrt(carried) * CLODS)) : 0;
+      fill.count = count;
+      clodPhase += (working ? sculptDirection() * -0.03 : 0.002) * (1 + alpha);
+      for (let i = 0; i < count; i++) {
+        const u = (((i * 0.618 + clodPhase) % 1) + 1) % 1;
+        const turn = i * 2.4 + now / 2600;
+        const reachOut = size * (0.1 + 0.24 * u * (0.5 + (((i * 7) % 5) / 5) * 0.8));
+        // Small where they come and go, so none of them pops.
+        const s = size * 0.075 * (0.6 + ((i * 3) % 4) * 0.2) * Math.min(1, 6 * u, 6 * (1 - u));
+        clod.position
+          .copy(position)
+          .addScaledVector(dir, size * (0.02 + 0.5 * u))
+          .addScaledVector(handX, Math.cos(turn) * reachOut)
+          .addScaledVector(handZ, Math.sin(turn) * reachOut + size * 0.1);
+        clod.quaternion.copy(palm.quaternion);
+        clod.rotateY(turn * 1.7);
+        clod.rotateX(Math.sin(turn + i) * 0.5);
+        clod.scale.setScalar(Math.max(s, 1e-6));
+        clod.updateMatrix();
+        fill.setMatrixAt(i, clod.matrix);
+      }
+      fill.instanceMatrix.needsUpdate = true;
 
       // Collected pickup charges orbit the palm.
       let charges = 0;
@@ -870,4 +728,17 @@ function sphereSpan(ray: THREE.Ray, radius: number): [number, number] | null {
   const exit = (-b + root) / 2;
   if (exit < 0) return null;
   return [Math.max((-b - root) / 2, 0), exit];
+}
+
+/** A clod of earth: a cube knocked out of true. */
+function clodGeometry(): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(1.5, 1.1, 1.3, 2, 2, 2).toNonIndexed();
+  const p = g.getAttribute("position");
+  for (let i = 0; i < p.count; i++) {
+    // By position, not by index: shared corners have to move together.
+    const n = Math.sin(p.getX(i) * 12.9 + p.getY(i) * 78.2 + p.getZ(i) * 37.7) * 0.16;
+    p.setXYZ(i, p.getX(i) * (1 + n), p.getY(i) * (1 - n), p.getZ(i) * (1 + n * 0.7));
+  }
+  g.computeVertexNormals();
+  return g;
 }

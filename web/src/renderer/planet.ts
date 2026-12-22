@@ -373,10 +373,10 @@ const FRAGMENT_SHADER = /* glsl */ `
       // The reciprocal of each map's own mean colour, measured over the files
       // in web/public/tex and recorded in docs/ASSETS.md. See dioSurfaceMap.
       tRock = dioSurfaceMap(uTexRock, vWorld, n, 16.0, 3.33, detail, 1.3);
-      tSand = dioSurfaceMap(uTexSand, vWorld, n, 26.0, 1.31, detail, 1.8);
-      tGrass = dioSurfaceMap(uTexGrass, vWorld, n, 22.0, 2.26, detail, 1.9);
+      tSand = dioSurfaceMap(uTexSand, vWorld, n, 26.0, 1.31, detail, 1.1);
+      tGrass = dioSurfaceMap(uTexGrass, vWorld, n, 22.0, 2.26, detail, 0.9);
       tSnow = dioSurfaceMap(uTexSnow, vWorld, n, 18.0, 1.08, detail, 1.2);
-      vec3 tDirt = dioSurfaceMap(uTexDirt, vWorld, n, 20.0, 2.44, detail, 1.6);
+      vec3 tDirt = dioSurfaceMap(uTexDirt, vWorld, n, 20.0, 2.44, detail, 0.9);
       // The same weights as the palette, so structure and colour never disagree
       // about which material a fragment is. Soil, ash and swamp all take the
       // dirt map, as they did when this was a step chain on the material id.
@@ -469,7 +469,7 @@ const FRAGMENT_SHADER = /* glsl */ `
           lx = dioFineLum(uTexDirt, vWorld + tangent * step, n, 20.0, 2.44);
           ly = dioFineLum(uTexDirt, vWorld + bitangent * step, n, 20.0, 2.44);
         }
-        bumped += (tangent * (l0 - lx) + bitangent * (l0 - ly)) * 3.0 * detail * uTexMix;
+        bumped += (tangent * (l0 - lx) + bitangent * (l0 - ly)) * 1.6 * detail * uTexMix;
       }
     }
     n = normalize(bumped);
@@ -483,10 +483,13 @@ const FRAGMENT_SHADER = /* glsl */ `
     // Sand at the waterline, not darkened grass — otherwise every island is
     // a green sticker in a blue fill. Migrates with sea level (§7.3).
     float beach = above * (1.0 - smoothstep(0.0004, 0.0075, vAltitude));
-    float grassMask = fert * above * (1.0 - beach) * (1.0 - smoothstep(0.16, 0.58, slope));
-    vec3 meadow = vec3(0.28, 0.52, 0.14);
-    vec3 dryGrass = vec3(0.42, 0.46, 0.16);
-    vec3 canopy = vec3(0.11, 0.36, 0.09);
+    // Soil is grass whether or not it is fertile: bare brown read as dead ground
+    // on an island that was only waiting for water. How *green* it is still says
+    // how fertile it is (meadowPatch).
+    float grassMask = max(fert, matW.z * 0.85) * above * (1.0 - beach) * (1.0 - smoothstep(0.16, 0.58, slope));
+    vec3 meadow = vec3(0.30, 0.52, 0.11);
+    vec3 dryGrass = vec3(0.47, 0.55, 0.17);
+    vec3 canopy = vec3(0.15, 0.40, 0.08);
     // Meadow comes in patches, not as a uniform tint keyed on fertility alone:
     // real grassland is mottled where the ground holds water, and the mottling
     // is what stops a green area reading as a decal.
@@ -611,12 +614,12 @@ const FRAGMENT_SHADER = /* glsl */ `
     // kept below where it was, because a view-anchored term over matte ground
     // is precisely the sheen of plastic. The sky bounce picks up the slack.
     float fill = max(dot(n, viewDir), 0.0) * 0.13;
-    float sky = clamp(dot(n, up) * 0.5 + 0.5, 0.0, 1.0) * 0.17;
+    float sky = clamp(dot(n, up) * 0.5 + 0.5, 0.0, 1.0) * 0.42;
 
     // The sun's colour follows its height over this ground, so the terminator
     // is a band of low amber light rather than noon cut off at a line.
     vec3 sun = dioSunColour(dot(up, uSunDirection));
-    vec3 lit = albedo * (lambert * sun + fill + sky * vec3(0.34, 0.46, 0.32));
+    vec3 lit = albedo * (lambert * sun + fill + sky * vec3(0.52, 0.66, 0.78));
 
     // Specular only where the material earns it — snow crust and the wet band
     // at the waterline. Land is otherwise matte; a uniform highlight on soil

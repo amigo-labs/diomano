@@ -34,8 +34,8 @@ export type PerPlayer = readonly [Rgb, Rgb];
  * dozen pixels tall has to carry its side on hue alone.
  */
 const HERALDRY: PerPlayer = [
-  [1.0, 0.55, 0.08],
-  [0.1, 0.38, 1.0],
+  [1.0, 0.24, 0.03],
+  [0.06, 0.24, 0.92],
 ];
 
 /** The per-instance tint of a walker: the tabard, under the team mask. */

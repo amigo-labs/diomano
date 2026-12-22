@@ -30,7 +30,7 @@
         margin: 0;
         padding: 0;
         height: 100%;
-        background: #05060a;
+        background: #5a9fcb;
         overflow: hidden;
         /* The hand is the cursor. */
         cursor: none;
@@ -54,7 +54,7 @@
         inset: 0;
         display: grid;
         place-items: center;
-        background: rgba(4, 6, 12, 0.62);
+        background: rgba(9, 34, 56, 0.3);
         backdrop-filter: blur(2px);
         color: #e6e2d8;
         font:
@@ -84,7 +84,7 @@
         overflow-y: auto;
         padding: 30px 44px 26px;
         border-radius: 14px;
-        background: rgba(6, 9, 16, 0.74);
+        background: rgba(13, 43, 69, 0.93);
       }
       .overlay h1 {
         font-size: 44px;
@@ -93,8 +93,12 @@
         font-weight: 300;
       }
       .overlay .premise {
-        color: #a8b0c0;
-        margin: 0 0 26px;
+        color: #dde6ee;
+        max-width: 44em;
+        margin: 0 auto 22px;
+      }
+      .overlay .premise b {
+        color: #ffe9c0;
       }
       /* What the game is, before which button does what. */
       .overlay .steps {
@@ -104,7 +108,7 @@
         margin: 0 0 20px;
         padding: 0;
         list-style: none;
-        color: #a8b0c0;
+        color: #c0cfdc;
         font-size: 14px;
         line-height: 1.4;
       }
@@ -133,7 +137,7 @@
         margin: 0 auto 18px;
         border-collapse: collapse;
         text-align: left;
-        color: #c8cdd8;
+        color: #dde6ee;
       }
       .overlay td {
         padding: 3px 14px;
@@ -144,7 +148,7 @@
         white-space: nowrap;
       }
       .overlay .more {
-        color: #8a93a8;
+        color: #a3b7c9;
         font-size: 13px;
         margin: -14px 0 24px;
       }
@@ -160,25 +164,25 @@
         padding: 11px 38px;
         border-color: #ffe9c0;
         background: #ffe9c0;
-        color: #10141c;
+        color: #0d2b45;
         font-size: 17px;
         font-weight: 600;
         letter-spacing: 0.04em;
       }
       .overlay button.start:hover {
         background: #fff6e2;
-        color: #10141c;
+        color: #0d2b45;
       }
       .overlay button.start:disabled {
-        border-color: #3a4250;
+        border-color: #45617a;
         background: none;
-        color: #8a93a8;
+        color: #a3b7c9;
         font-weight: 400;
         cursor: progress;
         animation: overlay-pulse 2.4s ease-in-out infinite;
       }
       .overlay .start-note {
-        color: #6b7484;
+        color: #93a9bd;
         font-size: 12px;
         margin: 10px 0 0;
       }
@@ -189,7 +193,7 @@
       }
       .overlay button {
         background: none;
-        border: 1px solid #5a6478;
+        border: 1px solid #6f8ba3;
         border-radius: 4px;
         color: #e6e2d8;
         font: inherit;
@@ -280,16 +284,16 @@
         cursor: auto;
         background: radial-gradient(
           circle 320px at var(--cx, 50%) var(--cy, 50%),
-          rgba(4, 6, 12, 0.88),
-          rgba(4, 6, 12, 0.62) 45%,
-          rgba(4, 6, 12, 0.22) 78%,
-          rgba(4, 6, 12, 0) 100%
+          rgba(6, 26, 44, 0.88),
+          rgba(6, 26, 44, 0.62) 45%,
+          rgba(6, 26, 44, 0.22) 78%,
+          rgba(6, 26, 44, 0) 100%
         );
       }
       .radial-slice {
         position: absolute;
         transform: translate(-50%, -50%);
-        background: rgba(8, 11, 18, 0.94);
+        background: rgba(13, 43, 69, 0.94);
         border: 1px solid #7a8494;
         border-radius: 6px;
         color: #f0ece2;
@@ -304,7 +308,7 @@
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
       }
       .radial-slice:hover {
-        background: rgba(22, 28, 38, 0.96);
+        background: rgba(24, 66, 100, 0.96);
         border-color: #ffe9c0;
         color: #ffe9c0;
       }
@@ -328,14 +332,14 @@
         light it up as if you could.
       */
       .radial-slice.disabled {
-        background: rgba(8, 11, 18, 0.94);
-        border-color: #3a4250;
-        color: #6b7484;
+        background: rgba(13, 43, 69, 0.94);
+        border-color: #45617a;
+        color: #93a9bd;
         cursor: not-allowed;
         text-shadow: none;
       }
       .radial-slice.disabled .cost {
-        color: #a85c52;
+        color: #e08a7c;
       }
       .radial-slice.confirm {
         border-color: #ff6a2a;
@@ -345,7 +349,7 @@
         position: absolute;
         transform: translate(-50%, -50%);
         max-width: 200px;
-        background: rgba(8, 11, 18, 0.88);
+        background: rgba(13, 43, 69, 0.88);
         border-radius: 12px;
         padding: 8px 12px;
         color: #d8dbe2;
@@ -374,13 +378,19 @@
         so this control has to look like a control, or a player will drag the
         planet instead of the handle.
       */
+      .overlay .settings {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        column-gap: 40px;
+      }
       .overlay .volume {
         display: flex;
         align-items: center;
         justify-content: center;
         gap: 12px;
         margin: 0 0 22px;
-        color: #a8b0c0;
+        color: #c0cfdc;
       }
       .overlay .volume input[type="range"] {
         width: 160px;
@@ -390,7 +400,7 @@
       .overlay .volume output {
         min-width: 3.4em;
         text-align: left;
-        color: #c8cdd8;
+        color: #dde6ee;
         font-variant-numeric: tabular-nums;
       }
       /*
@@ -404,7 +414,7 @@
         justify-content: center;
         gap: 8px;
         margin: 0 0 22px;
-        color: #a8b0c0;
+        color: #c0cfdc;
       }
       .overlay .level span {
         margin-right: 6px;
@@ -433,13 +443,13 @@
         font-variant-numeric: tabular-nums;
       }
       .overlay table.waves tr.won td:last-child {
-        color: #ffb347;
+        color: #ff9a4d;
       }
       .overlay table.waves tr.lost td:last-child {
-        color: #7fa6ff;
+        color: #8fb4ff;
       }
       .overlay table.waves tr.draw td:last-child {
-        color: #a8b0c0;
+        color: #c0cfdc;
       }
       .overlay .opponent {
         margin-top: -10px;
@@ -478,12 +488,12 @@
         min-width: 172px;
         padding: 9px 14px 12px;
         border-radius: 10px;
-        background: rgba(8, 11, 18, 0.6);
+        background: rgba(13, 43, 69, 0.84);
         font-size: 14px;
         text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
       }
       .hud-mana {
-        color: #a8b0c0;
+        color: #c0cfdc;
         letter-spacing: 0.02em;
       }
       .hud-mana b {
@@ -493,7 +503,7 @@
         font-variant-numeric: tabular-nums;
       }
       .hud-tide {
-        color: #c8cdd8;
+        color: #dde6ee;
         margin-top: 1px;
       }
       /* The wave is coming, or landing. The one place the panel raises its voice. */
@@ -509,18 +519,18 @@
         font-size: 17px;
         line-height: 1.2;
         letter-spacing: 0.3em;
-        color: #8a93a8;
+        color: #a3b7c9;
         margin-top: 2px;
       }
       .hud-waves .won {
-        color: #ffb347;
+        color: #ff9a4d;
       }
       .hud-waves .lost {
-        color: #7fa6ff;
+        color: #8fb4ff;
       }
       .hud-waves .draw,
       .hud-waves .skipped {
-        color: #a8b0c0;
+        color: #c0cfdc;
       }
       /*
         Your people have no land left and sudden death is counting. Only ever
@@ -563,14 +573,14 @@
         font-variant-numeric: tabular-nums;
       }
       .hud-land .mine {
-        color: #ffae4d;
+        color: #ff9a4d;
       }
       .hud-land .theirs {
-        color: #7fa6ff;
+        color: #8fb4ff;
       }
       .hud-caption {
         margin-top: 8px;
-        color: #a8b0c0;
+        color: #c0cfdc;
         font-size: 12px;
       }
       .hud-land b {
@@ -596,14 +606,14 @@
       }
       .hud-hand {
         margin-top: 10px;
-        color: #c8cdd8;
+        color: #dde6ee;
         font-size: 12px;
       }
       .hud-hand-bar {
         height: 6px;
         margin: 3px 0 8px;
         border-radius: 3px;
-        background: #2a303c;
+        background: #08203a;
         overflow: hidden;
       }
       .hud-hand-bar i {
@@ -615,7 +625,7 @@
         display: block;
         height: 100%;
         width: 50%;
-        background: #ffae4d;
+        background: #ff9a4d;
         transition: width 500ms ease;
       }
       /*
@@ -628,12 +638,14 @@
         top: 22%;
         left: 50%;
         transform: translate(-50%, -50%);
-        color: #e6e2d8;
+        /* A carrier, like the hint's: pale text on a pale sky is no text. */
+        padding: 9px 22px;
+        border-radius: 14px;
+        background: rgba(13, 43, 69, 0.86);
+        color: #fff6e2;
         font-size: 21px;
-        font-weight: 300;
-        letter-spacing: 0.16em;
-        text-transform: uppercase;
-        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+        font-weight: 600;
+        text-align: center;
         opacity: 0;
         transition: opacity 500ms ease;
       }
@@ -664,7 +676,7 @@
         padding: 12px 20px;
         font-size: 16px;
         border-radius: 14px;
-        background: rgba(8, 11, 18, 0.86);
+        background: rgba(13, 43, 69, 0.86);
         color: #f0ece2;
         text-align: center;
         opacity: 0;
@@ -690,8 +702,8 @@
         bottom: 20px;
         padding: 12px 16px 13px;
         border-radius: 8px;
-        background: rgba(8, 11, 18, 0.82);
-        color: #c8cdd8;
+        background: rgba(13, 43, 69, 0.82);
+        color: #dde6ee;
         opacity: 0;
         transform: translateY(6px);
         transition:
@@ -717,7 +729,7 @@
       }
       .hud-controls .hud-controls-close {
         margin: 8px 0 0;
-        color: #8a93a8;
+        color: #a3b7c9;
         font-size: 12px;
       }
       /* Shown only if WebGL2 or WebAssembly is missing. Not UI: an epitaph. */
@@ -726,7 +738,7 @@
         inset: 0;
         display: none;
         place-items: center;
-        color: #8a93a8;
+        color: #a3b7c9;
         font: 14px/1.6 ui-monospace, monospace;
         text-align: center;
         padding: 2rem;
@@ -750,7 +762,10 @@
       <div>
         <h1>diomano</h1>
         <p class="premise">
-          Drei Flutwellen kommen. Wer dabei mehr trockenes Land hat, gewinnt die Welle.
+          Ein Gott hob Land aus dem Meer, wurde müde und legte sich hin. Das ist die Welt. Nur
+          seine zwei Hände blieben wach, und jede liebt ein anderes Volk. Aber die Erde war das Bett
+          der Nimmer, und die sind aufgewacht. Dreimal holt das Meer Luft, dann kommen sie mit der
+          Welle. <b>Du bist eine der Hände.</b>
         </p>
         <ol class="steps">
           <li>
@@ -768,7 +783,8 @@
               <path d="M0 34q12-10 24 0t24 0 24 0 24 0v22H0z" fill="#2f6f9f" opacity=".85" />
               <path d="M42 22v-9l6-5 6 5v9z" fill="#ff9a2e" />
             </svg>
-            <b>Welle überstehen</b> Nur Land über der Flut zählt.
+            <b>Welle überstehen</b> Wer mehr trockenes Land hat, gewinnt. Was am Ufer steht, holen die
+            Nimmer.
           </li>
           <li>
             <svg viewBox="0 0 96 56" aria-hidden="true">
@@ -783,6 +799,7 @@
         </ol>
         <table id="title-controls"></table>
         <p class="more">F1 zeigt im Spiel die ganze Steuerung.</p>
+        <div class="settings">
         <p class="volume">
           <label for="volume">Lautstärke</label>
           <input id="volume" type="range" min="0" max="100" step="1" value="50" />
@@ -794,6 +811,7 @@
           <button type="button" data-level="1">Normal</button>
           <button type="button" data-level="2">Schwer</button>
         </p>
+        </div>
         <button type="button" class="start" id="title-hint" disabled>Lädt …</button>
         <p class="start-note">oder irgendwo klicken · Eingabetaste</p>
       </div>
