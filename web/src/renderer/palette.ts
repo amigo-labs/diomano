@@ -33,10 +33,31 @@ export type PerPlayer = readonly [Rgb, Rgb];
  * tabard, a roof cap — rather than washing a whole building pastel. A banner a
  * dozen pixels tall has to carry its side on hue alone.
  */
-const HERALDRY: PerPlayer = [
-  [1.0, 0.17, 0.02],
-  [0.06, 0.24, 0.92],
+/** The livery, and one that also differs in brightness: gold against indigo. */
+const PAIRS: readonly [PerPlayer, PerPlayer] = [
+  [
+    [1.0, 0.17, 0.02],
+    [0.06, 0.24, 0.92],
+  ],
+  [
+    [1.0, 0.66, 0.02],
+    [0.05, 0.03, 0.42],
+  ],
 ];
+const HERALDRY: readonly [[number, number, number], [number, number, number]] = [
+  [...PAIRS[0][0]],
+  [...PAIRS[0][1]],
+];
+
+/**
+ * Switch the sides' colours in place. Every reader holds the same two triples
+ * and tints from them each tick, so the world follows without being rebuilt.
+ */
+export function setTeamContrast(on: boolean): void {
+  PAIRS[on ? 1 : 0].forEach((rgb, owner) => {
+    HERALDRY[owner === 0 ? 0 : 1].splice(0, 3, ...rgb);
+  });
+}
 
 /** The per-instance tint of a walker: the tabard, under the team mask. */
 export const WALKER_TEAM: PerPlayer = HERALDRY;
@@ -138,3 +159,12 @@ export const TEAM_MASK_GLSL = {
       vColor *= mix( vec3( 1.0 ), instanceColor, max( team, ${TEAM_WASH.toFixed(3)} ) );
     #endif`,
 } as const;
+
+/**
+ * The flood forecast's hatching and line. Red on green is the one pair the
+ * commonest colour blindness cannot tell apart, so the other set uses a violet
+ * dark enough to read by brightness alone.
+ */
+export function floodColour(contrast: boolean): Rgb {
+  return contrast ? [0.2, 0.02, 0.4] : [0.86, 0.2, 0.1];
+}

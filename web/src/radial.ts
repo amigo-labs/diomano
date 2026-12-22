@@ -25,7 +25,8 @@
  */
 
 import type { Hand, Target } from "./hand";
-import { CODE, type Keys } from "./keys";
+import { inputMode } from "./inputMode";
+import type { Keys } from "./keys";
 import type { Sim } from "./main";
 import { MOD, POWER, VERB } from "./verbs";
 
@@ -44,6 +45,13 @@ const CLICK_MAX_MS = 400;
  * under the two slices beside it.
  */
 const RING_RADIUS = 196;
+/** Half a slice, which has to stay on screen beyond the ring. */
+const SLICE_HALF = 66;
+
+/** `powers::FLOOD_CAP`: past it a flood costs its mana and lifts nothing. */
+const FLOOD_CAP = 32;
+/** `WALKER_CHAMPION` in the simulation. */
+const WALKER_CHAMPION = 1 << 2;
 
 /** How long the armageddon confirm state waits for its second click. */
 const CONFIRM_MS = 1500;
@@ -107,6 +115,10 @@ export interface Radial {
   attach(): void;
   /** Per-frame refresh while open: affordability, charges, modifier line. */
   sync(): void;
+  /** Light up the slice lying in this direction (screen angle, 0 right). For a stick. */
+  pointTo(angle: number): void;
+  /** Cast the lit slice. */
+  choose(): void;
   /** True while the menu is on screen (the camera does not care, but tests might). */
   readonly open: boolean;
   /**
@@ -130,6 +142,8 @@ export function createRadial(
   hand: Hand,
   keys: Keys,
   actions: RadialActions,
+  /** Whether the match is running and not paused. */
+  enabled: () => boolean,
 ): Radial {
   let backdrop: HTMLDivElement | null = null;
   let hub: HTMLDivElement | null = null;
@@ -140,16 +154,12 @@ export function createRadial(
   /** Non-null while the armageddon slice waits for its confirming click. */
   let confirmUntil = 0;
   let hovered: Entry | null = null;
+  /** Mana a second, measured, so a price can be a time. */
+  let income = 0;
+  let sampleAt = -1;
+  let sampleMana = 0;
   /** Mana as last written into the hub, so `sync` only rewrites when it moves. */
   let hubMana = -1;
-
-  /**
-   * Where the pointer is, so the space bar can open the ring there. Starts at
-   * the centre of the screen: a space press before the mouse has ever moved
-   * should open the menu where the player is looking, not in a corner.
-   */
-  let pointerX = innerWidth / 2;
-  let pointerY = innerHeight / 2;
 
   // Middle-button click detection, alongside the camera's middle-drag orbit.
   let downX = 0;
@@ -165,6 +175,7 @@ export function createRadial(
     target = null;
     confirmUntil = 0;
     hovered = null;
+    lit = null;
     hubMana = -1;
     hand.setSuppressed(false);
   };
@@ -189,17 +200,70 @@ export function createRadial(
    */
   const renderHub = (): void => {
     if (!hub) return;
-    const blurb = hovered ? hovered.blurb : "Wirkt dort, wo deine Hand war.";
+    const blurb = hovered
+      ? hovered.blurb
+      : inputMode() === "touch"
+        ? "Tippe eine Kraft an, dann noch einmal zum Wirken."
+        : "Wirkt dort, wo deine Hand war.";
     const line = modLine();
+    const no = hovered ? obstacle(hovered) : null;
     hubMana = sim.e.dio_mana(player);
+    // Fixed strings and numbers only.
     hub.innerHTML =
-      `${blurb}${line ? `<div class="mods">${line}</div>` : ""}` +
+      `${blurb}${no ? `<div class="why">${no.long}</div>` : ""}` +
+      `${line ? `<div class="mods">${line}</div>` : ""}` +
       `<div class="mana">${hubMana} Mana</div>`;
   };
 
-  const affordable = (entry: Entry): boolean =>
-    sim.e.dio_power_cost(entry.power) <= sim.e.dio_mana(player) ||
-    sim.e.dio_free_uses(player, entry.power) > 0;
+  /**
+   * Why this power cannot be used now, or null if it can. The same conditions
+   * `powers::apply` checks, said before the click instead of after it.
+   */
+  const obstacle = (entry: Entry): { short: string; long: string } | null => {
+    if (entry.verb === VERB.FLOOD && sim.e.dio_sea_level() - sim.e.dio_tide_offset() >= FLOOD_CAP) {
+      return { short: "Meer ist oben", long: "Das Meer steht schon so hoch, wie es geht." };
+    }
+    if (
+      entry.verb === VERB.CHAMPION &&
+      !sim.walkers().some((w) => w.owner === player && (w.flags & WALKER_CHAMPION) === 0)
+    ) {
+      return { short: "niemand unterwegs", long: "Kein Wanderer da, der Held werden könnte." };
+    }
+    if (entry.verb === VERB.ARMAGEDDON) {
+      const phase = sim.e.dio_tide_phase();
+      if (phase === 4 || (sim.e.dio_tide_wave() >= sim.e.dio_wave_count() - 1 && phase !== 0)) {
+        return { short: "zu spät", long: "Die letzte Welle ist schon unterwegs." };
+      }
+    }
+    const short = sim.e.dio_power_cost(entry.power) - sim.e.dio_mana(player);
+    if (short <= 0 || sim.e.dio_free_uses(player, entry.power) > 0) return null;
+    const secs = income > 0.05 ? Math.ceil(short / income) : 0;
+    const wait =
+      secs === 0 || secs > 3599
+        ? ""
+        : ` in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+    return {
+      short: `noch ${short}${wait}`,
+      long: `Dir fehlen ${short} Mana${wait ? `, bereit${wait}` : ""}. Je mehr Dörfer, desto schneller.`,
+    };
+  };
+
+  /** Follow the mana, whether the menu is open or not. Spending is not income. */
+  const measure = (): void => {
+    const tick = sim.e.dio_tick_count();
+    const mana = sim.e.dio_mana(player);
+    if (sampleAt < 0 || tick < sampleAt || mana < sampleMana) {
+      sampleAt = tick;
+      sampleMana = mana;
+      return;
+    }
+    const span = tick - sampleAt;
+    if (span < 150) return;
+    const rate = ((mana - sampleMana) * sim.e.dio_tick_hz()) / span;
+    income = income === 0 ? rate : income * 0.6 + rate * 0.4;
+    sampleAt = tick;
+    sampleMana = mana;
+  };
 
   /** What each slice last rendered, so `sync` rewrites only what moved. */
   const rendered = new WeakMap<HTMLDivElement, string>();
@@ -208,18 +272,45 @@ export function createRadial(
     const cost = sim.e.dio_power_cost(entry.power);
     const charges = sim.e.dio_free_uses(player, entry.power);
     const confirming = entry.verb === VERB.ARMAGEDDON && performance.now() < confirmUntil;
-    el.classList.toggle("disabled", !affordable(entry));
+    const no = obstacle(entry);
+    el.classList.toggle("disabled", no !== null);
+    el.classList.toggle("lit", hovered === entry);
     el.classList.toggle("confirm", confirming);
     const label = confirming ? "Bestätigen?" : entry.name;
     const chargeMark =
       charges > 0 ? ` <span class="charge">●${charges > 1 ? charges : ""}</span>` : "";
-    const html = `${label}<span class="cost">${cost} Mana${chargeMark}</span>`;
+    const html =
+      `${label}<span class="cost">${cost} Mana${chargeMark}</span>` +
+      `${no ? `<span class="why">${no.short}</span>` : ""}`;
     // The same discipline the hub keeps: `innerHTML` at frame rate tears down
     // and re-parses the children sixty times a second for text that changes
     // once in a while.
     if (rendered.get(el) === html) return;
     rendered.set(el, html);
     el.innerHTML = html;
+  };
+
+  /** The slice chosen by a finger or a stick, as opposed to hovered by a mouse. */
+  let lit: Entry | null = null;
+  const light = (entry: Entry): void => {
+    lit = entry;
+    hovered = entry;
+    renderHub();
+  };
+
+  const use = (entry: Entry, el: HTMLDivElement): void => {
+    const no = obstacle(entry);
+    if (no) {
+      actions.refuse(no.long);
+      return;
+    }
+    if (entry.verb === VERB.ARMAGEDDON && performance.now() >= confirmUntil) {
+      confirmUntil = performance.now() + CONFIRM_MS;
+      renderSlice(el, entry);
+      return;
+    }
+    if (target) actions.cast(entry.verb, keys.modifier(), target);
+    close();
   };
 
   const openAt = (x: number, y: number): void => {
@@ -240,9 +331,12 @@ export function createRadial(
     backdrop = document.createElement("div");
     backdrop.className = "radial";
     // Keep the whole ring on screen when opened near an edge.
-    const margin = RING_RADIUS + 90;
-    const cx = Math.min(Math.max(x, margin), innerWidth - margin);
-    const cy = Math.min(Math.max(y, margin), innerHeight - margin);
+    const ringX = Math.min(RING_RADIUS, innerWidth / 2 - SLICE_HALF);
+    const ringY = Math.min(RING_RADIUS, innerHeight / 2 - 40);
+    const within = (v: number, margin: number, size: number): number =>
+      Math.min(Math.max(v, margin), Math.max(size - margin, size / 2));
+    const cx = within(x, ringX + SLICE_HALF, innerWidth);
+    const cy = within(y, ringY + 40, innerHeight);
     // Anchor the backdrop's scrim on the ring rather than on the screen centre.
     backdrop.style.setProperty("--cx", `${cx}px`);
     backdrop.style.setProperty("--cy", `${cy}px`);
@@ -253,14 +347,16 @@ export function createRadial(
       el.className = "radial-slice";
       // Slices start at 12 o'clock and walk clockwise, cheapest first.
       const angle = -Math.PI / 2 + (i * Math.PI * 2) / shown.length;
-      el.style.left = `${cx + Math.cos(angle) * RING_RADIUS}px`;
-      el.style.top = `${cy + Math.sin(angle) * RING_RADIUS}px`;
+      el.style.left = `${cx + Math.cos(angle) * ringX}px`;
+      el.style.top = `${cy + Math.sin(angle) * ringY}px`;
       renderSlice(el, entry);
-      el.addEventListener("pointerenter", () => {
+      el.addEventListener("pointerenter", (pe) => {
+        if (pe.pointerType === "touch") return;
         hovered = entry;
         renderHub();
       });
-      el.addEventListener("pointerleave", () => {
+      el.addEventListener("pointerleave", (pe) => {
+        if (pe.pointerType === "touch") return;
         hovered = null;
         renderHub();
       });
@@ -275,17 +371,13 @@ export function createRadial(
           return;
         }
         if (pe.button !== 0) return;
-        if (!affordable(entry)) {
-          actions.refuse("Dafür reicht dein Mana nicht");
+        // A finger cannot hover, so its first tap reads the slice out and its
+        // second casts.
+        if (pe.pointerType === "touch" && lit !== entry) {
+          light(entry);
           return;
         }
-        if (entry.verb === VERB.ARMAGEDDON && performance.now() >= confirmUntil) {
-          confirmUntil = performance.now() + CONFIRM_MS;
-          renderSlice(el, entry);
-          return;
-        }
-        if (target) actions.cast(entry.verb, keys.modifier(), target);
-        close();
+        use(entry, el);
       });
       backdrop?.append(el);
       return { el, entry };
@@ -320,6 +412,13 @@ export function createRadial(
       close();
       return;
     }
+    // The digits, in the ring's own order, which is also the order of price.
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(ev.code)?.[1];
+    const slice = digit && !ev.repeat ? slices[Number(digit) - 1] : undefined;
+    if (slice) {
+      use(slice.entry, slice.el);
+      return;
+    }
     // Shift and `B` change what a cast would do while the menu is open, and the
     // hub line has to say so without waiting for a mouse move.
     refreshMods();
@@ -349,24 +448,34 @@ export function createRadial(
       // Space opens the menu at the pointer — the keyboard route to the powers,
       // for a hand already on `R` and `A`/`D`. A second press closes it, so the
       // key is a toggle rather than a way to stack backdrops.
-      keys.onPress(CODE.menu, () => {
+      keys.onPress("menu", () => {
+        if (!enabled()) return;
         if (backdrop) {
           close();
           return;
         }
-        openAt(pointerX, pointerY);
-      });
-      // On the window, like the hand's aim: moves over the open backdrop count,
-      // so Space after Escape opens the ring where the pointer now is.
-      addEventListener("pointermove", (ev) => {
-        pointerX = ev.clientX;
-        pointerY = ev.clientY;
+        const at = hand.aimPoint();
+        openAt(at.x, at.y);
       });
       addEventListener("keydown", onKeyDown);
       addEventListener("keyup", onKeyUp);
     },
 
+    pointTo(angle: number): void {
+      const n = slices.length;
+      if (n === 0) return;
+      const turn = (angle + Math.PI / 2) / ((Math.PI * 2) / n);
+      const slice = slices[((Math.round(turn) % n) + n) % n];
+      if (slice && slice.entry !== lit) light(slice.entry);
+    },
+
+    choose(): void {
+      const slice = slices.find((s) => s.entry === lit);
+      if (slice) use(slice.entry, slice.el);
+    },
+
     sync(): void {
+      measure();
       if (!backdrop) return;
       // The world moves on while the menu is open: mana accrues, charges get
       // spent, the confirm window runs out. Re-render from the live sim.

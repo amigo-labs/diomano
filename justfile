@@ -142,6 +142,11 @@ verify-cross: wasm
 verify-input: build-web
     cd web && node tools/verify-input.mjs
 
+# What explains the game, and the inputs that are not a mouse: settings and moved
+# keys, the build preview, signposts, touch and a gamepad.
+verify-ux: build-web
+    cd web && node tools/verify-ux.mjs
+
 # Play one match through, title card to end card, in the built client.
 #
 # Chooses a level on the card, follows the first hint, ticks to the first

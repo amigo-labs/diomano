@@ -6,14 +6,8 @@
  * to sit at the top of the graph and import them back. Constants at the bottom
  * of the graph end that.
  *
- * `CONTROLS` lives here for the same reason: the title card (`ui.ts`) and the
- * in-match overlay (`hud.ts`) must not each keep their own copy of the key
- * table. They already drifted once — the card listed `+ / − / M` while the
- * handler also accepted `=`, and the docs listed neither.
- *
- * The live keyboard *state* is not here: `keys.ts` owns which keys are down and
- * therefore what §5.3's modifier bits currently are. This module is constants
- * and one table, and imports nothing.
+ * The keys are not here: `bindings.ts` owns which key means what, and `keys.ts`
+ * which of them are down. This module is constants and imports nothing.
  *
  * They are not exported from wasm one getter each because that would be forty
  * exports to avoid one comment; `assertLayout` in `main.ts` checks the things
@@ -55,36 +49,3 @@ export const POWER = {
   CHAMPION: 6,
   ARMAGEDDON: 7,
 } as const;
-
-/**
- * Every binding the player has, in the order they are worth learning.
- *
- * One table, two readers: the title card lists it before the match (`ui.ts`)
- * and the F1 overlay lists it during (`hud.ts`). Adding a key means adding it
- * here, and it appears in both. Player-facing strings are German (Phase 9);
- * code and comments stay English.
- */
-export const CONTROLS: readonly (readonly [string, string])[] = [
-  ["Linke Maustaste", "Land aufschütten (halten)"],
-  ["Rechte Maustaste", "Erde holen (halten)"],
-  ["Leertaste / Mittelklick", "Kräfte: Magnet, Beben, Flut …"],
-  ["W A S D / Pfeile · mittlere Taste ziehen", "Planet drehen"],
-  ["Mausrad · Q / E", "näher / weiter"],
-  ["H / G", "zu deinem Volk / zum Gegner"],
-  ["Rechte Maustaste auf Wasser / Lava", "leere Hand schöpft davon"],
-  ["R / F", "heben / senken ohne Maus"],
-  ["Umschalt", "geworfen: größerer Umkreis am Einschlagpunkt"],
-  ["B", "Pinselgröße: normal → verstärkt → extrem"],
-  ["Esc", "Kraftmenü schließen"],
-  ["P", "Pause — P oder Esc setzt fort"],
-  ["+ / = / − / M", "lauter / leiser / stumm"],
-  ["F1 oder ?", "diese Steuerung ein- und ausblenden"],
-] as const;
-
-/**
- * How many rows of `CONTROLS` the title card shows: the two buttons, the menu,
- * the orbit and the zoom. The card is read once, before the player has touched
- * anything, and eleven rows there were a wall in front of the one thing the
- * card is for. The rest are a key away in the match, where they are needed.
- */
-export const TITLE_CONTROLS = 5;

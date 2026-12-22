@@ -41,6 +41,11 @@ export const KEY = {
   muted: "diomano.muted",
   controls: "diomano.controls",
   level: "diomano.level",
+  bindings: "diomano.bindings",
+  quality: "diomano.quality",
+  calm: "diomano.calm",
+  contrast: "diomano.contrast",
+  lesson: "diomano.lesson",
 } as const;
 
 /** A remembered 0..1 level. */

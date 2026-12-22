@@ -132,7 +132,17 @@ communicated diegetically:
   under the hand (`dio_material_under`), so the ring turns blue over the sea
   before anything is pressed.
 
+- **What a raise would do** is drawn before it is done (`web/src/preview.ts`):
+  the plateau above the next wave as a ghost over the brush, and one line with
+  the share of a hand of earth it takes. It follows the fill rule of
+  `World::deform`; what it leaves out is the ground settling afterwards.
+- **The hand fades close in**, where it is larger on screen than its work.
+
 ### Controls
+
+The keys below are the defaults. `web/src/bindings.ts` maps keys to *actions*,
+the settings card moves them, and everything that names a key to the player reads
+the name there. Moving a key onto a taken one swaps the two.
 
 | Input | Verb |
 |---|---|
@@ -144,8 +154,24 @@ communicated diegetically:
 | `B` | cycle the brush: normal → increased → extreme |
 | `W A S D` / arrows, middle drag | orbit |
 | wheel, `Q` / `E` | zoom |
+| `H` / `G`, or a signpost at the screen edge | to your people / to the opponent |
+| `1` to `7` in the menu | choose a slice |
+| `P` | pause, with the settings |
 | `Esc` | close the menu |
 | `+` `=` `-` `M`, `F1` / `?` | volume, the control list |
+
+**Fingers** (`web/src/touch.ts`): one turns the planet, two zoom, a tap puts the
+hand down, and buttons at the bottom raise, lower, open the powers and change the
+brush. Work is on buttons because a finger held on the ground hides the cell it
+works. In the menu the first tap explains a slice and the second casts it.
+*Thrown* has no touch or gamepad input yet.
+
+**Gamepad** (`web/src/gamepad.ts`, standard mapping): the hand stays mid-screen and
+the left stick turns the planet under it; right stick zooms, `RT` / `LT` raise and
+lower, `A` opens and picks powers, `B` closes or changes the brush, `Y` / `X` go to
+your people and the opponent, Start pauses.
+
+Both press the same actions as the keys, through `keys.virtual`.
 
 Raise/lower deliberately has no menu entry — it is the constant verb and must
 stay frictionless. Armageddon deliberately has the most friction; it is
@@ -193,7 +219,9 @@ there — the ring covers that ground, and flood, champion and armageddon ignore
 the target in the sim anyway. Slices come from `dio_power_enabled`, show costs
 from `dio_power_cost` (both wasm exports, because the manifest can change them
 per map), grey out live against `dio_mana` while the world keeps ticking, and
-show `dio_free_uses` charges. Escape, a click on the backdrop or another right
+show `dio_free_uses` charges. A slice that cannot be used says why: the mana
+missing and how long that takes at the current income, a sea already at its cap,
+nobody to make a champion of, a last wave already on its way. Escape, a click on the backdrop or another right
 click closes it; the full-screen backdrop swallows every pointer event so a
 closing click can never leak through to the hand as a magnet placement.
 

@@ -1183,6 +1183,25 @@ Colleagues played it and did not understand it. What was found and changed:
       by 40 to 69%, tier 2 by 8 to 43%
 - [ ] **Not measured: frame rate on real hardware**, as in step 35
 
+### 37. A game that explains itself, on more than a mouse
+
+- [x] The title card is one sentence and one button; story and keys fold away.
+      The five tasks are done in the match, on a slip at the left edge, the first
+      with a marked cell; skipped or finished once, they stay away
+- [x] Preview of what a raise will build and what it takes of the hand
+- [x] A bar for the wait until the wave; the shore it will reach as a dashed line
+      of constant width, with its meaning beside the number it decides
+- [x] The hand fades close in
+- [x] A power that cannot be used says why, and when it can
+- [x] Signposts at the screen edge to your people, the opponent and an attack.
+      They are buttons, so unlike the pips they are DOM (`web/src/pointers.ts`)
+- [x] Settings: picture quality, keys, less motion, clearer team colours
+- [x] Touch and gamepad
+- [x] `just verify-ux` holds all of it on a desktop, a phone and a gamepad page
+- [ ] **Not tried: a real phone and a real gamepad.** Both are driven by
+      synthetic events only
+- [ ] *Thrown* cannot be reached by touch or gamepad
+
 ## Next
 
 Phase 7's remaining half is transport and signalling, and it is gated on

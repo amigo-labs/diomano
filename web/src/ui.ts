@@ -10,26 +10,17 @@
  * # The title card is adopted, not built
  *
  * It is in `index.html` as markup, so it paints when the document parses rather
- * than when a module finishes running. `showTitle` therefore fills in the parts
- * that come from code — the controls table, the remembered volume — and gates
+ * than when a module finishes running. It says one sentence and offers one
+ * button: what there is to learn is learned in the match, one task at a time
+ * (`hud.ts`), and the story and the key list are folded away for whoever wants
+ * them. `showTitle` fills in the parts that come from code and gates
  * the click: until `markReady()` says the world behind the card is standing,
  * clicking it does nothing and the start button says so.
  */
 
-import { CONTROLS, TITLE_CONTROLS } from "./verbs";
-
-/**
- * The one setting the shell offers, wired straight to `audio.ts`.
- *
- * Passed in rather than imported so this module keeps knowing nothing about the
- * audio graph — it renders a control and reports what the player did with it.
- */
-export interface VolumeControl {
-  /** Current level, 0..1. */
-  get(): number;
-  /** Apply and remember a new level. */
-  set(v: number): void;
-}
+import { TOUCH_CONTROLS, controls, keyName } from "./bindings";
+import { inputMode } from "./inputMode";
+import { type VolumeControl, openSettings, settingsOpen } from "./settingsPanel";
 
 /**
  * The opponent's strength, chosen on the title card. Same arrangement as
@@ -90,7 +81,7 @@ export interface Ui {
    * The pause card: the match stands still behind it until `onResume`. A
    * fifteen-minute match against a machine had no way to answer the door.
    */
-  showPause(onResume: () => void, onRestart: () => void): void;
+  showPause(volume: VolumeControl, onResume: () => void, onRestart: () => void): void;
   hide(): void;
 }
 
@@ -177,36 +168,25 @@ export function createUi(): Ui {
       overlay = el;
       opponentControl = opponent;
 
+      const hint = el.querySelector<HTMLButtonElement>("#title-hint");
       const table = el.querySelector<HTMLTableElement>("#title-controls");
-      if (table) {
-        // `CONTROLS` is a fixed table of literals in `verbs.ts`, but building
-        // rows with `createElement`/`textContent` keeps that true rather than
-        // trusting it.
-        for (const [key, verb] of CONTROLS.slice(0, TITLE_CONTROLS)) {
+      const more = el.querySelector<HTMLDetailsElement>("#title-more");
+      // Filled when unfolded: the player may have moved a key in between.
+      more?.addEventListener("toggle", () => {
+        if (!table || !more.open) return;
+        table.replaceChildren();
+        for (const [key, verb] of inputMode() === "touch" ? TOUCH_CONTROLS : controls()) {
           const row = table.insertRow();
           row.insertCell().textContent = key;
           row.insertCell().textContent = verb;
         }
-      }
-
-      const level = Math.round(volume.get() * 100);
-      const slider = el.querySelector<HTMLInputElement>("#volume");
-      const readout = el.querySelector<HTMLOutputElement>("output");
-      const hint = el.querySelector<HTMLButtonElement>("#title-hint");
-      if (slider) {
-        slider.value = String(level);
-        if (readout) readout.textContent = `${level}%`;
-        // The card starts the match on *any* pointerdown, so every event the
-        // slider needs has to stop before it gets there. Without this, grabbing
-        // the handle begins the match and the drag continues over a live planet.
-        for (const kind of ["pointerdown", "pointerup", "click"] as const) {
-          slider.addEventListener(kind, (ev) => ev.stopPropagation());
-        }
-        slider.addEventListener("input", () => {
-          const v = Number.parseInt(slider.value, 10) / 100;
-          volume.set(v);
-          if (readout) readout.textContent = `${slider.value}%`;
-        });
+      });
+      const options = el.querySelector<HTMLButtonElement>("#title-settings");
+      options?.addEventListener("click", () => openSettings(volume));
+      // The card starts the match on any pointerdown, so what is on it to be
+      // clicked keeps its events to itself.
+      for (const part of [more, options]) {
+        part?.addEventListener("pointerdown", (ev) => ev.stopPropagation());
       }
 
       // The opponent's level. The whole row stops the card's start gesture, not
@@ -237,7 +217,7 @@ export function createUi(): Ui {
         // start button's own Enter arrives as its click.
         const onKey = (ev: KeyboardEvent): void => {
           if (ev.key !== "Enter" || ev.repeat) return;
-          if (ev.target instanceof HTMLButtonElement) return;
+          if (ev.target instanceof Element && ev.target.closest("button, summary")) return;
           start();
         };
         el.addEventListener("pointerdown", start);
@@ -252,7 +232,7 @@ export function createUi(): Ui {
             hint.textContent = "Spiel beginnen";
             hint.disabled = false;
             // So that Enter and Space start the match without a mouse.
-            hint.focus({ preventScroll: true });
+            if (!settingsOpen()) hint.focus({ preventScroll: true });
           }
         },
         started,
@@ -298,7 +278,7 @@ export function createUi(): Ui {
       const tip =
         outcome === 1
           ? ""
-          : `<p class="premise tip">Tipp: Hol mit rechts Erde und schütte sie mit links an deiner Küste auf, bis deine Zahl oben links die größere ist.</p>`;
+          : `<p class="premise tip">Tipp: Hol Erde und schütte sie an deiner Küste auf, bis deine Zahl oben links die größere ist.</p>`;
       // Only waves that were actually scored; a match decided by sudden death
       // before the first wave peak has nothing to tabulate, and seven rows of
       // "0 · 0" would say less than one honest sentence.
@@ -351,7 +331,7 @@ export function createUi(): Ui {
       });
     },
 
-    showPause(onResume: () => void, onRestart: () => void): void {
+    showPause(volume: VolumeControl, onResume: () => void, onRestart: () => void): void {
       const el = make();
       el.classList.add("pause");
       el.innerHTML = `
@@ -362,10 +342,15 @@ export function createUi(): Ui {
             <button data-pause="resume" class="start">Weiter</button>
           </p>
           <p>
+            <button type="button" class="open-settings">Einstellungen</button>
             <button data-pause="restart">Neu beginnen</button>
           </p>
-          <p class="start-note">P oder Esc setzt fort</p>
+          <p class="start-note"></p>
         </div>`;
+      const note = el.querySelector<HTMLElement>(".start-note");
+      if (note && inputMode() === "mouse")
+        note.textContent = `${keyName("pause")} oder Esc setzt fort`;
+      el.querySelector(".open-settings")?.addEventListener("click", () => openSettings(volume));
       wireOnce(el, "button[data-pause]", (button) => {
         if (button.dataset.pause === "restart") onRestart();
         else onResume();

@@ -21,9 +21,10 @@
 
 import * as THREE from "three";
 import type { Sim } from "../main";
+import { settings } from "../settings";
 import { CLOUD_NOISE_GLSL, SKY_GLSL } from "./atmosphere";
 import { NOISE } from "./noise";
-import { TERRAIN_GOD } from "./palette";
+import { TERRAIN_GOD, floodColour } from "./palette";
 import { BASE_RADIUS, HEIGHT_TO_RADIUS } from "./scale";
 import { SHADOW_GLSL, SHADOW_LAYER } from "./shadow";
 import { SURF_GLSL } from "./surf";
@@ -142,6 +143,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uSurge;
   uniform float uPeakShow;
+  uniform vec3 uFlood;
   varying float vPeakAltitude;
 
   // CC0 surface textures (docs/ASSETS.md). uTexMix is 0 until every map has
@@ -716,11 +718,14 @@ const FRAGMENT_SHADER = /* glsl */ `
     if (uPeakShow > 0.0) {
       float doomed = step(0.0, vAltitude) * (1.0 - step(0.0, vPeakAltitude));
       float stripe = smoothstep(0.35, 0.5, abs(fract(dot(vWorld, vec3(1.0, 1.0, 1.0)) * 90.0) - 0.5));
-      float shore = 1.0 - smoothstep(0.0, 0.002, abs(vPeakAltitude));
-      vec3 warn = vec3(0.86, 0.24, 0.14);
-      albedo = mix(albedo, warn, doomed * stripe * 0.7 * uPeakShow);
-      // Orange rather than white: the beach and the surf are already pale.
-      albedo = mix(albedo, vec3(1.0, 0.52, 0.22), shore * step(0.0, vAltitude) * 0.8 * uPeakShow);
+      // The shore the wave will have, as a dashed line of constant width on
+      // screen. It used to be a band of altitude in pale orange, which on flat
+      // ground was metres of what looked like sand.
+      float across = abs(vPeakAltitude) / max(fwidth(vPeakAltitude), 1e-7);
+      float dash = smoothstep(0.30, 0.38, abs(fract(dot(vWorld, vec3(1.0, -1.0, 0.7)) * 46.0) - 0.5));
+      float shore = (1.0 - smoothstep(1.2, 2.2, across)) * (1.0 - dash);
+      albedo = mix(albedo, uFlood, doomed * stripe * 0.55 * uPeakShow);
+      albedo = mix(albedo, uFlood * 1.15, shore * step(0.0, vAltitude) * uPeakShow);
     }
 
     // Ocean floor: dark, so the sea is a body rather than a window — but only
@@ -908,6 +913,7 @@ export function createPlanet(sim: Sim, view: View, maxAnisotropy = 1): Planet {
       uSeaRadius: { value: BASE_RADIUS },
       uPeakRadius: { value: BASE_RADIUS },
       uPeakShow: { value: 0 },
+      uFlood: { value: new THREE.Color(...floodColour(false)) },
       uGodA: { value: new THREE.Color(...TERRAIN_GOD[0]) },
       uGodB: { value: new THREE.Color(...TERRAIN_GOD[1]) },
       uTier: { value: 2 },
@@ -979,7 +985,7 @@ export function createPlanet(sim: Sim, view: View, maxAnisotropy = 1): Planet {
       // itself shows the peak then — and gone once no wave is left.
       const peak = sim.e.dio_next_peak_level();
       const phase = sim.e.dio_tide_phase();
-      const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 260);
+      const pulse = settings.calm ? 1 : 0.75 + 0.25 * Math.sin(performance.now() / 260);
       material.uniforms.uPeakShow!.value =
         peak === NO_PEAK ? 0 : phase === TIDE_TELEGRAPH ? pulse : phase === TIDE_IMPACT ? 0 : 0.6;
       material.uniforms.uPeakRadius!.value =

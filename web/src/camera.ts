@@ -37,7 +37,7 @@
  */
 
 import * as THREE from "three";
-import { CODE, type Keys } from "./keys";
+import type { Keys } from "./keys";
 import { BASE_RADIUS } from "./renderer/scale";
 
 /** Closest approach, as a multiple of the planet radius. */
@@ -109,6 +109,10 @@ export interface OrbitCamera {
    * or wheel input: the player's intent always wins over a cinematic.
    */
   intro(dir: THREE.Vector3, durationMs: number): void;
+  /** Turn the planet as a drag of this many pixels does. For fingers. */
+  orbitBy(dx: number, dy: number): void;
+  /** Come closer by `factor` (above 1) or go further out. For a pinch. */
+  zoomBy(factor: number): void;
   /** Slow automatic yaw, in radians per second. Used behind the title and the end card; 0 stops it. */
   drift(radPerSec: number): void;
 }
@@ -184,10 +188,17 @@ export function createCamera(canvas: HTMLCanvasElement, keys: Keys): OrbitCamera
     // follow the bare pointer until the next right click.
     if (panning && (ev.buttons & 4) === 0) panning = false;
     if (!panning) return;
+    orbitBy(ev.clientX - lastX, ev.clientY - lastY);
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+  };
+
+  /** Turn the planet as a drag of this many pixels does. */
+  const orbitBy = (dx: number, dy: number): void => {
     // Sensitivity tracks distance, so a pixel of drag moves about the same
     // amount of ground at every zoom level.
     const rate = (DRAG_SENSITIVITY * distance) / DEFAULT_DISTANCE;
-    targetYaw -= (ev.clientX - lastX) * rate * yawSign();
+    targetYaw -= dx * rate * yawSign();
     // Unclamped, in both axes. There used to be a 0.49pi pitch limit, and it
     // meant that dragging north eventually just *stopped*: a globe you cannot
     // walk over the top of. What the limit was really guarding was the
@@ -204,9 +215,7 @@ export function createCamera(canvas: HTMLCanvasElement, keys: Keys): OrbitCamera
     // such correction: `d(eye)/d(pitch)` is `northish` at every pitch, which is
     // exactly the camera's own up vector, so dragging down always moves the
     // ground down the screen.
-    targetPitch += (ev.clientY - lastY) * rate;
-    lastX = ev.clientX;
-    lastY = ev.clientY;
+    targetPitch += dy * rate;
   };
 
   const onPointerUp = (ev: PointerEvent): void => {
@@ -292,9 +301,9 @@ export function createCamera(canvas: HTMLCanvasElement, keys: Keys): OrbitCamera
       // every zoom level. Any of them cancels the intro tour, exactly as a
       // pointer or a wheel does: the player's intent wins over a cinematic.
       const dt = dtMs * 0.001;
-      const turn = keys.axis(CODE.orbitLeft, CODE.orbitRight);
-      const lift = keys.axis(CODE.orbitUp, CODE.orbitDown);
-      const dolly = keys.axis(CODE.zoomOut, CODE.zoomIn);
+      const turn = clamp(keys.axis("orbitLeft", "orbitRight") + keys.stick.turn, -1, 1);
+      const lift = clamp(keys.axis("orbitUp", "orbitDown") + keys.stick.lift, -1, 1);
+      const dolly = clamp(keys.axis("zoomOut", "zoomIn") + keys.stick.zoom, -1, 1);
       if (turn !== 0 || lift !== 0 || dolly !== 0) {
         introActive = false;
         const rate = (KEY_ORBIT * distance) / DEFAULT_DISTANCE;
@@ -411,10 +420,26 @@ export function createCamera(canvas: HTMLCanvasElement, keys: Keys): OrbitCamera
       introFromYaw = yaw;
       introFromPitch = pitch;
       introToYaw = toYaw;
-      introToPitch = toPitch;
+      // Close in, the camera looks past its own nadir towards the horizon, so
+      // standing over a place puts it at the bottom edge. Stand short of it by
+      // the angle the view is ahead, and it is in the middle.
+      const t = clamp((MAX_DISTANCE - targetDistance) / (MAX_DISTANCE - MIN_DISTANCE), 0, 1);
+      const tilt = MAX_TILT * t * t;
+      const ahead = Math.asin(Math.min(targetDistance * Math.sin(tilt), 0.95)) - tilt;
+      introToPitch = toPitch - ahead;
       introElapsed = 0;
       introDuration = Math.max(durationMs, 1);
       introActive = true;
+    },
+
+    orbitBy(dx: number, dy: number): void {
+      introActive = false;
+      orbitBy(dx, dy);
+    },
+
+    zoomBy(factor: number): void {
+      introActive = false;
+      targetDistance = clamp(targetDistance / factor, MIN_DISTANCE, MAX_DISTANCE);
     },
 
     drift(radPerSec: number): void {

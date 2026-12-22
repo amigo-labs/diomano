@@ -254,11 +254,20 @@ export interface HandSkin {
   readonly glow: { value: number };
 }
 
-/** Earth with cracks in it that light up as the mana grows, and moss on top. */
-export function handSkin(): HandSkin {
-  const grip = { value: 0 };
+/**
+ * Earth with cracks in it that light up as the mana grows, and moss on top.
+ *
+ * Transparent, so it can fade when it would cover the ground being worked; it
+ * is drawn twice, first with `depthOnly`, or a faded hand would show its own
+ * far side and the bones of its fingers. Both passes share one `grip`.
+ */
+export function handSkin(grip = { value: 0 }, depthOnly = false): HandSkin {
   const glow = { value: 0 };
-  const material = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const material = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    transparent: true,
+    colorWrite: !depthOnly,
+  });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGrip = grip;
     shader.uniforms.uGlow = glow;
