@@ -356,7 +356,7 @@ SHADER PROGRAMS — materials with different shaders share one program (tier ${t
           return 1 + ((sim.height[c] ?? 0) + Math.max(sim.water[c] ?? 0, 0)) * 0.00008;
         };
         // The hand's own step, `PICK_STEP_CELLS` in `hand.ts`, in radii.
-        const handStep = (0.125 * Math.PI) / 2 / sim.N;
+        const handStep = (0.04 * Math.PI) / 2 / sim.N;
         const stride = 0.0005;
         /** First contact along the ray, and how long the ray stays underground there. */
         const truth = (x, y) => {
@@ -400,9 +400,11 @@ SHADER PROGRAMS — materials with different shaders share one program (tier ${t
             const got = hand.target();
             const contact = truth(x, y);
             const want = contact?.cell ?? null;
-            // A ray that clips a peak for less than the hand's step may find
-            // nothing; that is the stated resolution, not a wrong pick.
-            const grazed = got === null && contact !== null && contact.span < handStep;
+            // A ray that clips a peak for less than the hand's step may pass
+            // over it, to nothing or to the ground behind; that is the stated
+            // resolution, not a wrong pick. `span` is itself sampled, so it can
+            // read one stride longer than the ray was underground.
+            const grazed = contact !== null && contact.span < handStep + stride;
             const ok =
               grazed ||
               (want === null
