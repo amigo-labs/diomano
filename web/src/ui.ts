@@ -281,6 +281,9 @@ export function createUi(): Ui {
         (name, i) => `<button type="button" data-level="${i}">${name}</button>`,
       ).join("");
       const headline = outcome === 1 ? "Sieg" : outcome === 2 ? "Niederlage" : "Unentschieden";
+      // The latest wave somebody won: with the weights the sim uses, the one the
+      // match turned on (`tide::decide_match`).
+      const decisive = waves.reduce((at, w, i) => (w.mine !== w.theirs ? i : at), 0);
       const causeLine = cause.suddenDeath
         ? outcome === 1
           ? `Das gegnerische Volk verlor während Welle ${cause.wave + 1} allen Einfluss.`
@@ -288,10 +291,10 @@ export function createUi(): Ui {
             ? `Dein Volk verlor während Welle ${cause.wave + 1} allen Einfluss.`
             : "Beide Völker verloren zugleich allen Einfluss."
         : outcome === 1
-          ? "Bei den Wellen hattest du mehr trockenes Land als der Gegner."
+          ? `Welle ${decisive + 1} hat entschieden: Du hattest mehr trockenes Land.`
           : outcome === 2
-            ? "Bei den Wellen hatte der Gegner mehr trockenes Land als du."
-            : "Ihr hattet bei den Wellen gleich viel trockenes Land.";
+            ? `Welle ${decisive + 1} hat entschieden: Der Gegner hatte mehr trockenes Land.`
+            : "Ihr hattet bei jeder Welle gleich viel trockenes Land.";
       const tip =
         outcome === 1
           ? ""
@@ -315,7 +318,7 @@ export function createUi(): Ui {
                 ? ["lost", "verloren"]
                 : ["draw", "unentschieden"];
           // Numbers and fixed literals only: nothing a player typed reaches this.
-          return `<tr class="${mark}"><td>Welle ${w.wave + 1}${w.weight > 1 ? ` (zählt ${w.weight}×)` : ""}</td><td>${w.mine} : ${w.theirs}</td><td>${verdict}</td></tr>`;
+          return `<tr class="${mark}"><td>Welle ${w.wave + 1}${w.weight > 1 ? " (entscheidet)" : ""}</td><td>${w.mine} : ${w.theirs}</td><td>${verdict}</td></tr>`;
         })
         .join("");
       const summary =

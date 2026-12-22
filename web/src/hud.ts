@@ -235,6 +235,8 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   /** People the water took and no banner has said yet: yours, theirs. */
   const taken: [number, number] = [0, 0];
   let lastTaken = 0;
+  /** Mana washed ashore that no banner has said yet. */
+  let gift = 0;
 
   // The lesson, one step at a time. Each waits for the one before it and says
   // what to do *and what it is for*: the old hints named buttons, and people
@@ -418,7 +420,7 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
           : phase === PHASE_IMPACT
             ? "jetzt!"
             : `in ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-      const line = `Welle ${next} von ${waves}${weight > 1 ? ` (zählt ${weight}×)` : ""} ${when}`;
+      const line = `Welle ${next} von ${waves}${weight > 1 ? " (entscheidet)" : ""} ${when}`;
       if (line !== shownTide) {
         shownTide = line;
         tideLine.textContent = line;
@@ -453,6 +455,7 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
           result === "draw" ? "" : result,
           SCORE_BANNER_MS,
         );
+        gift = sim.e.dio_consolation(player, wave);
         options.onWaveScored?.(result);
       }
       lastScored = scored;
@@ -498,6 +501,12 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
           showBanner("Ein Dorf ist gefallen");
           break;
         }
+      }
+
+      // What the sea leaves the loser, once the score has been read.
+      if (gift > 0 && now >= bannerUntil) {
+        showBanner(`Das Meer spült dir Erde und ${gift} Mana an`, "", SCORE_BANNER_MS);
+        gift = 0;
       }
 
       // Who the water took, counted until it has stopped taking and then said
@@ -609,6 +618,7 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       lastFellBanner = -FELL_BANNER_GAP_MS;
       armedAt = 0;
       taken.fill(0);
+      gift = 0;
       // The tick is about to go back to zero. A sample stamp from the old match
       // would keep `tick - lastTerritoryTick` negative — and the bar showing the
       // previous match's territory — until the new match outlasted the old.

@@ -1149,6 +1149,17 @@ Colleagues played it and did not understand it. What was found and changed:
       integrated GPU makes of them
 - [ ] **Not measured: people**, as in step 32
 
+### 34. A first wave that bites, a last wave that decides
+
+- [x] The first peak at 60 instead of 48, and an easy opponent that builds
+      before it: doing nothing wins 1 first wave in 12 instead of 5
+- [x] Level points go to the winner of the latest wave, so the last one always
+      decides; the sea leaves the loser of a wave earth and mana
+- [x] Measured (`docs/specs/depth.md`): 31 comebacks in 108 mirror matches
+      instead of 15, the better level still wins 36 of 36
+- [ ] **Open: is the opening worth winning?** The first two waves now count only
+      through the land and mana they leave behind
+
 ## Next
 
 Phase 7's remaining half is transport and signalling, and it is gated on

@@ -653,15 +653,16 @@ impl MapConfig {
         // inside six minutes.
         //
         // Escalation rises with the cadence: over three waves rather than seven
-        // it has to reach a comparable finale in a third of the steps, and 150%
-        // gives 48 / 72 / 108 against the old sequence's 48 ... 106.
+        // it has to reach a comparable finale in a third of the steps.
+        // 60 / 80 / 107: the first wave used to be 48 and took so little that
+        // a player who had done nothing won it (`docs/specs/depth.md`).
         waves: 3,
         telegraph_ticks: 900,
         impact_ticks: 600,
         recovery_ticks: 7_500,
         lull_ticks: 2_700,
-        escalation: 150,
-        wave_strength: 48,
+        escalation: 134,
+        wave_strength: 60,
         power_enabled: [1; POWER_COUNT],
         // Armageddon at 2,500 is roughly a minute of late-game accrual — see
         // `armageddon_is_earnable_in_a_match` — so the stalemate breaker is

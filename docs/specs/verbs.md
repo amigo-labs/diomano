@@ -84,8 +84,8 @@ telegraph_ticks = 900        # 30 s visible warning
 impact_ticks    = 600        # 20 s surge and recede
 recovery_ticks  = 7500       # 250 s calm to rebuild
 lull_ticks      = 2700       # 90 s before the first telegraph
-escalation      = 150        # percent per wave, integer
-strength        = 48         # [START] first wave's peak, in height units
+escalation      = 134        # percent per wave, integer
+strength        = 60         # first wave's peak, in height units: 60 / 80 / 107
 
 [powers.earthquake]
 enabled = true

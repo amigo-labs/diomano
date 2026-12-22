@@ -494,6 +494,13 @@ pub extern "C" fn dio_forecast(player: u32) -> i32 {
     diomano_sim::tide::forecast(world()).map_or(-1, |held| held[(player as usize) % PLAYERS] as i32)
 }
 
+/// Mana the sea left `player` for losing `wave` (`tide::consolation`); 0 if it
+/// left nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn dio_consolation(player: u32, wave: u32) -> i32 {
+    diomano_sim::tide::consolation(world(), player as usize, wave.min(255) as u8)
+}
+
 /// What a wave is worth in the final tally (`tide::wave_weight`).
 #[unsafe(no_mangle)]
 pub extern "C" fn dio_wave_weight(wave: u32) -> u32 {

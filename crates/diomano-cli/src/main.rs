@@ -33,7 +33,7 @@ USAGE:
   diomano-cli record  [--out fixtures/session.log] [--seed N] [--ticks N]
   diomano-cli corpus  [--dir fixtures] [--matches N] [--ticks N] [--check-only]\n  diomano-cli trace   [--seed N] [--ticks N] [--every N]
   diomano-cli census  <file>
-  diomano-cli sweep   [--seeds N] [--seed N] [--profile idle|scripted|all|mirror] [--cap N]
+  diomano-cli sweep   [--seeds N] [--seed N] [--profile idle|scripted|novice|all|mirror|A:B] [--cap N]
                       [--level easy|normal|hard]
 
 TERRAIN: archipelago | pangaea | volcano
@@ -239,7 +239,10 @@ impl Opts {
                         "novice" => vec![Profile::Novice],
                         "all" => vec![Profile::Idle, Profile::Scripted],
                         "mirror" => mirror_profiles(),
-                        _ => return Err(format!("unknown profile `{name}`\n\n{USAGE}")),
+                        _ => match pairing(&name) {
+                            Some(p) => vec![p],
+                            None => return Err(format!("unknown profile `{name}`\n\n{USAGE}")),
+                        },
                     };
                 }
                 "--level" => {
@@ -972,6 +975,18 @@ fn contestant((level, style): (u8, u8)) -> String {
     } else {
         format!("{l}-{}", STYLE_NAMES.get(usize::from(style)).copied().unwrap_or("?"))
     }
+}
+
+/// `hard:normal-rush`, as `Profile::name` prints it: one row of the mirror
+/// sweep on its own, so a sweep can be split over cores.
+fn pairing(name: &str) -> Option<Profile> {
+    let side = |s: &str| -> Option<(u8, u8)> {
+        let (level, style) = s.split_once('-').unwrap_or((s, STYLE_NAMES[0]));
+        let style = STYLE_NAMES.iter().position(|&n| n == style)?;
+        Some((level_by_name(level)?, style as u8))
+    };
+    let (a, b) = name.split_once(':')?;
+    Some(Profile::Mirror { a: side(a)?, b: side(b)? })
 }
 
 /// Every ordered pair of distinct levels (balanced style), then every ordered
@@ -2087,6 +2102,10 @@ mod tests {
         let o = Opts::parse(&args).expect("valid options");
         assert_eq!((o.seeds, o.cap), (3, Some(900)));
         assert_eq!(o.profiles, vec![Profile::Idle]);
+        for p in mirror_profiles() {
+            assert_eq!(pairing(&p.name()), Some(p), "a pairing did not read back");
+        }
+        assert_eq!(pairing("hard:lazy"), None);
         let bad: Vec<String> = ["--profile", "lazy"].iter().map(|s| (*s).to_string()).collect();
         assert!(Opts::parse(&bad).is_err(), "an unknown profile was accepted");
     }
