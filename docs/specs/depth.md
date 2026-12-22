@@ -67,9 +67,19 @@ decides it:
   built higher.
 - **Waves every five minutes.** Peaks at 2:10, 7:10 and 12:10, a match in
   13:49 (user decision, `MapConfig::DEFAULT`).
-- **The last wave counts double** (`tide::wave_weight`), so a match is open
-  until it lands: two early waves are not a win. Level points go to whoever
-  held more land over all waves.
+- **The last wave decides.** It counts double (`tide::wave_weight`), and level
+  points go to whoever won the latest wave (`tide::decide_match`), so with
+  three waves whoever wins the last one wins the match. The early waves pay in
+  what they leave behind: land, towns and mana. Until 2026-12-22 level points
+  went to whoever held more land over all waves, which gave the match back to
+  the early leader exactly when the other side had come back.
+- **The first wave takes something.** Peaks stand at 60 / 80 / 107 over the sea
+  (48 / 72 / 108 before): at 48 a player who had done nothing won the first
+  wave in 5 of 12 matches against the easy opponent.
+- **The sea pays the loser of a wave** (`tide::consolation`): earth up to a full
+  hand, and 150-600 mana by how far behind they were. Nothing after the last
+  wave. It is a means, not points: on its own it moved 9 comebacks in 72
+  matches to 10.
 - **War at low tide.** The ebb after each wave bares the reef between the two
   peoples (`world.md`, *The reef*) and every style marches over it, easy from
   the second ebb on. Before, 11 of 12 swept matches saw no combat at all.
@@ -115,10 +125,22 @@ long enough to watch and followed by a pause. Each decision, in order:
 | Floods / armageddon | no / no | yes / no | yes / yes |
 | Swamps | never | every other strike | every other strike |
 
-Easy also leaves the first wave alone. Its yardstick is `sweep --profile novice
---level easy`: a script that does what the on-screen hints say and nothing
-else. It lost five of six matches before the rules above; a lesson that teaches
-losing is not one.
+Easy builds before the first wave like everyone else (it used to leave that
+wave alone), but it stops shaping land once the next peak would go its way by
+six cells (`Tuning::content_at`), and it only pours where most of the brush
+comes clear of the wave (`EASY_BUILD`): without that floor it emptied its hand
+into deep water. Its yardstick is `sweep --profile novice --level easy`: a
+script that does what the on-screen hints say and nothing else. Over 12
+matches, before and after the changes of 2026-12-22:
+
+| vs. easy | waves 1 / 2 / 3 won | matches won |
+|---|---|---|
+| idle, before | 5 / 0 / 0 | 0 |
+| idle, after | 1 / 0 / 0 | 0 |
+| novice, before | 11 / 5 / 5 | 8 |
+| novice, after | 5 / 7 / 8 | 8 |
+
+The one first wave an idle player still wins, it wins by two cells.
 
 Styles modify a level: **turtle** strikes at half the rate, holds its raises
 half again as long with half the pause, builds against the *last* wave's line
@@ -162,7 +184,9 @@ and the enemy can terraform it away.
 - `--profile idle|scripted` against `--level easy|normal|hard`;
 - `--profile mirror` — both sides scripted, every ordered pair of levels
   (balanced) and of styles (normal), so each pairing plays from both sides of
-  the planet. Prints a level matrix and a style matrix.
+  the planet. Prints a level matrix and a style matrix;
+- `--profile hard:normal-rush` — one row of that sweep on its own, so it can
+  be split into parts.
 
 Gates, as constants in `crates/diomano-cli/src/main.rs`:
 
@@ -221,6 +245,20 @@ every other more than 65% of the time; rush comes nearest (58-66%), and
 turtle is again the weakest (33-50%), down from 41-50%. Without the swamp,
 on `4043797`: normal over easy 83%, hard over normal 91%, styles within
 41-58%.
+
+**On the rules of 2026-12-22** (first wave at 60, the sea's gift, the last wave
+settling a level score), same 108 matches: 31 comebacks, up from 15. All are
+decided on the waves. The better level won 36 of 36, 5 of them after losing
+the first wave.
+
+| row beats column (normal level) | balanced | turtle | rush | disaster |
+|---|---|---|---|---|
+| balanced | – | 41% | 50% | 58% |
+| turtle | 58% | – | 33% | 41% |
+| rush | 50% | 66% | – | 41% |
+| disaster | 41% | 58% | 58% | – |
+
+The styles are closer than they have been: 16 to 19 wins of 36 each.
 
 The runs that got here, and what each caught:
 

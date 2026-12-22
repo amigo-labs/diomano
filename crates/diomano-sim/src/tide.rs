@@ -15,8 +15,8 @@
 //! angle, and it costs one signed integer.
 
 use crate::world::{
-    MAX_WAVES, N, PLAYERS, TIDE_CALM, TIDE_DONE, TIDE_IMPACT, TIDE_RECOVERY, TIDE_TELEGRAPH, World,
-    idx,
+    HAND_CAPACITY, HAND_EARTH, MAX_WAVES, N, PLAYERS, TIDE_CALM, TIDE_DONE, TIDE_IMPACT,
+    TIDE_RECOVERY, TIDE_TELEGRAPH, World, idx,
 };
 
 /// How far the sea draws back during the telegraph, as a fraction of the wave's
@@ -38,8 +38,9 @@ pub fn reef_open(w: &World) -> bool {
     w.cfg.reef != 0 && i32::from(w.sea_level) < i32::from(crate::settlements::REEF_CREST_MIN) - 2
 }
 
-/// What a wave is worth. The last counts double, so two lost waves can still
-/// be answered and a match is alive until its final peak.
+/// What a wave is worth. The last counts double and settles a level score
+/// (`decide_match`), so two lost waves can still be answered and a match is
+/// alive until its final peak.
 #[must_use]
 pub fn wave_weight(w: &World, wave: u8) -> u32 {
     if w.cfg.waves > 1 && wave.saturating_add(1) == w.cfg.waves { 2 } else { 1 }
@@ -262,6 +263,48 @@ fn score_wave(w: &mut World) {
     for p in 0..PLAYERS {
         w.score[p][wave] = held[p].min(u32::from(u16::MAX)) as u16;
     }
+    washed_ashore(w);
+}
+
+/// Mana the loser of a wave gets for turning up, and the most it can get.
+pub const CONSOLATION_MIN: i32 = 150;
+pub const CONSOLATION_MAX: i32 = 600;
+
+/// Mana the sea leaves `player` for losing `wave`, by how far behind they
+/// were; 0 if they did not lose it, or if it was the last.
+#[must_use]
+pub fn consolation(w: &World, player: usize, wave: u8) -> i32 {
+    if wave.saturating_add(1) >= w.cfg.waves {
+        return 0;
+    }
+    let row = (wave as usize).min(MAX_WAVES - 1);
+    let less = i32::from(w.score[player % PLAYERS][row]);
+    let more = i32::from(w.score[(player + 1) % PLAYERS][row]);
+    if less >= more {
+        return 0;
+    }
+    CONSOLATION_MIN + (CONSOLATION_MAX - CONSOLATION_MIN) * (more - less) / more
+}
+
+/// What the sea leaves the god who lost the wave: earth up to a full hand, and
+/// mana by how far behind they were.
+///
+/// Land pays mana and mana takes land, so whoever led at the first peak led at
+/// the last. The gift is a *means* rather than points: it wins nothing by
+/// itself, and an idle player gets nothing out of it.
+fn washed_ashore(w: &mut World) {
+    for p in 0..PLAYERS {
+        let mana = consolation(w, p, w.tide.wave);
+        if mana == 0 {
+            continue;
+        }
+        w.mana[p] = w.mana[p].saturating_add(mana << 16).min(9_999 << 16);
+        let hand = &mut w.hand[p];
+        if hand.material == HAND_EARTH || hand.amount == 0 {
+            hand.material = HAND_EARTH;
+            hand.amount = HAND_CAPACITY;
+        }
+    }
 }
 
 /// Ticks a player may stand with no influence at all before sudden death
@@ -324,27 +367,31 @@ fn check_sudden_death(w: &mut World) {
 }
 
 /// Most wave points take the match (§5.5, `wave_weight`); level on points, the
-/// god who held more land over all the peaks.
+/// god who won the latest wave that anybody won.
+///
+/// It was the god who held more land over all the peaks. With three waves
+/// worth 1, 1 and 2, level on points is exactly the comeback — two lost, the
+/// final won — and the land of the two lost ones then took it away again.
 fn decide_match(w: &mut World) {
     if w.outcome != 0 {
         return;
     }
     let mut wins = [0u32; PLAYERS];
-    let mut land = [0u32; PLAYERS];
+    let mut latest = [0u32; PLAYERS];
     for wave in 0..(w.cfg.waves as usize).min(MAX_WAVES) {
         let a = w.score[0][wave];
         let b = w.score[1][wave];
         let weight = wave_weight(w, wave as u8);
         if a > b {
             wins[0] += weight;
+            latest = [1, 0];
         } else if b > a {
             wins[1] += weight;
+            latest = [0, 1];
         }
-        land[0] += u32::from(a);
-        land[1] += u32::from(b);
     }
-    let mine = (wins[0], land[0]);
-    let theirs = (wins[1], land[1]);
+    let mine = (wins[0], latest[0]);
+    let theirs = (wins[1], latest[1]);
     w.outcome = if mine > theirs {
         1
     } else if theirs > mine {
@@ -463,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_wave_counts_double_and_land_breaks_a_tie() {
+    fn the_last_wave_counts_double_and_settles_a_level_score() {
         let mut w = tidal_world();
         w.score = [[0; MAX_WAVES]; PLAYERS];
         let set = |w: &mut World, a: [u16; 3], b: [u16; 3]| {
@@ -474,8 +521,13 @@ mod tests {
             w.outcome
         };
         assert_eq!(set(&mut w, [9, 1, 9], [1, 9, 1]), 1);
-        assert_eq!(set(&mut w, [1, 1, 30], [9, 9, 1]), 1, "level on points, more land");
-        assert_eq!(set(&mut w, [1, 1, 10], [9, 9, 9]), 2, "level on points, less land");
+        // Two lost and the last one won, by however little: the comeback.
+        assert_eq!(set(&mut w, [1, 1, 10], [90, 90, 9]), 1);
+        assert_eq!(set(&mut w, [90, 90, 9], [1, 1, 10]), 2);
+        // Nobody won the last: what came before counts, the later first.
+        assert_eq!(set(&mut w, [9, 5, 7], [1, 5, 7]), 1);
+        assert_eq!(set(&mut w, [90, 1, 7], [1, 2, 7]), 2);
+        assert_eq!(set(&mut w, [5, 5, 5], [5, 5, 5]), 3);
     }
 
     #[test]
@@ -692,5 +744,46 @@ mod tests {
             assert!(now <= last, "the countdown went backwards: {last} -> {now}");
             last = now;
         }
+    }
+
+    #[test]
+    fn the_sea_pays_the_loser_of_a_wave_and_nobody_after_the_last() {
+        let mut w = tidal_world();
+        w.score = [[0; MAX_WAVES]; PLAYERS];
+        w.score[0][0] = 50;
+        w.score[1][0] = 100;
+        assert_eq!(consolation(&w, 1, 0), 0, "the winner was paid");
+        let half = consolation(&w, 0, 0);
+        assert_eq!(half, CONSOLATION_MIN + (CONSOLATION_MAX - CONSOLATION_MIN) / 2);
+        w.score[0][0] = 99;
+        assert!(consolation(&w, 0, 0) < half, "a near miss paid as much as a rout");
+        w.score[0][0] = 100;
+        assert_eq!((consolation(&w, 0, 0), consolation(&w, 1, 0)), (0, 0), "a draw paid");
+
+        w.score[0][0] = 50;
+        w.tide.wave = 0;
+        w.mana = [0; PLAYERS];
+        w.hand[0].amount = 7;
+        let theirs = w.hand[1];
+        washed_ashore(&mut w);
+        assert_eq!(w.mana, [half << 16, 0]);
+        assert_eq!((w.hand[0].material, w.hand[0].amount), (HAND_EARTH, HAND_CAPACITY));
+        assert_eq!(w.hand[1], theirs);
+
+        let last = w.cfg.waves - 1;
+        w.score[0][last as usize] = 1;
+        w.score[1][last as usize] = 9;
+        assert_eq!(consolation(&w, 0, last), 0, "the last wave paid a loser");
+    }
+
+    #[test]
+    fn a_hand_full_of_sea_keeps_it() {
+        let mut w = tidal_world();
+        w.score[0][0] = 1;
+        w.score[1][0] = 9;
+        w.hand[0].material = crate::world::HAND_WATER;
+        w.hand[0].amount = 80;
+        washed_ashore(&mut w);
+        assert_eq!((w.hand[0].material, w.hand[0].amount), (crate::world::HAND_WATER, 80));
     }
 }

@@ -113,6 +113,8 @@ interface RawExports {
   dio_next_peak_level(): number;
   /** What `player` would score if the next peak came now; -1 once none is left. */
   dio_forecast(player: number): number;
+  /** Mana the sea left `player` for losing `wave`, with a hand of earth; 0 for nothing. */
+  dio_consolation(player: number, wave: number): number;
   /** What a wave is worth: the last one counts double. */
   dio_wave_weight(wave: number): number;
   /** 1 while the ebb bares the reef between the two peoples. */

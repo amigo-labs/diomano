@@ -80,6 +80,10 @@ const SPILL_CLEARANCE: usize = 7;
 /// reason.
 const CORE_DIG_CLEARANCE: usize = 5;
 
+/// How good a building spot has to be for a player who takes the first one:
+/// most of the brush within two raises of standing clear of the wave.
+const EASY_BUILD: i32 = 15;
+
 /// Earth moved by one held tick of a poured raise or dig: nine cells, a
 /// terrace each.
 const BRUSH_LOAD: u16 = 9 * TERRACE as u16;
@@ -127,6 +131,9 @@ pub struct Tuning {
     /// would terraform: a raise buries a swamp, a dig cuts it out
     /// (`World::deform`), and either gives the plateau back.
     pub clears_swamps: bool,
+    /// Stops shaping land once the next peak would go its way by this many
+    /// cells.
+    pub content_at: u32,
 }
 
 /// The tuning for a level and a style. Out-of-range values clamp, so a
@@ -152,6 +159,7 @@ pub const fn tuning(level: u8, style: u8) -> Tuning {
             swamps: false,
             moats: false,
             clears_swamps: false,
+            content_at: 6,
         },
         LEVEL_NORMAL => Tuning {
             think: 45,
@@ -171,6 +179,7 @@ pub const fn tuning(level: u8, style: u8) -> Tuning {
             swamps: true,
             moats: false,
             clears_swamps: false,
+            content_at: u32::MAX,
         },
         _ => Tuning {
             think: 15,
@@ -190,6 +199,7 @@ pub const fn tuning(level: u8, style: u8) -> Tuning {
             swamps: true,
             moats: false,
             clears_swamps: false,
+            content_at: u32::MAX,
         },
     };
     match style {
@@ -388,7 +398,7 @@ fn decide(w: &World, player: usize, t: &Tuning) -> Option<(u8, (u8, u8, u8), u8)
     };
     let between_waves = w.tide.phase == TIDE_CALM || w.tide.phase == TIDE_RECOVERY;
 
-    // 1. Armageddon, as the stalemate breaker it is: waves level, one
+    // 1. Armageddon, as the stalemate breaker it is: one
     // natural wave left, and a doubled final wave would go its way where the
     // natural one would not. Cast whenever it was merely ahead, it ended
     // matches at three minutes — a shortcut, not a breaker.
@@ -486,8 +496,10 @@ fn decide(w: &World, player: usize, t: &Tuning) -> Option<(u8, (u8, u8, u8), u8)
     }
 
     // 5. Terraform against the next waterline.
-    // The easy opponent leaves the first wave to whoever is learning.
-    if t.steals == 0 && landed == 0 {
+    if t.content_at != u32::MAX
+        && let Some(held) = crate::tide::forecast(w)
+        && held[player] >= held[enemy].saturating_add(t.content_at)
+    {
         return None;
     }
     terraform(w, player, t)
@@ -670,25 +682,12 @@ fn flood_pays(w: &World, player: usize) -> bool {
 }
 
 /// Armageddon jumps to the last wave at double strength; the skipped waves
-/// score nobody. Worth it only when the waves stand level and the doubled
-/// final wave turns a loss into a win.
+/// score nobody. Worth it only when the doubled final wave turns a loss into a
+/// win — ahead or behind, since the final wave settles a level score
+/// (`tide::decide_match`).
 fn armageddon_wins(w: &World, player: usize) -> bool {
     let enemy = (player + 1) % PLAYERS;
     if w.tide.phase == TIDE_DONE {
-        return false;
-    }
-    let mut won = [0i32; PLAYERS];
-    for wave in 0..usize::from(crate::tide::waves_landed(w)).min(crate::world::MAX_WAVES) {
-        let (a, b) = (w.score[0][wave], w.score[1][wave]);
-        if a > b {
-            won[0] += 1;
-        } else if b > a {
-            won[1] += 1;
-        }
-    }
-    // Only from level: ahead, the natural waves already win it; behind,
-    // one more wave cannot.
-    if won[player] != won[enemy] {
         return false;
     }
     let last = w.cfg.waves.saturating_sub(1);
@@ -789,6 +788,10 @@ fn best_spot(w: &World, player: usize, t: &Tuning, kind: Spot) -> Option<(u8, u8
     let building = matches!(kind, Spot::Build | Spot::Dump);
     let line = if building && t.builds_for_last { last_waterline(w) } else { waterline(w) };
     let threshold = match kind {
+        // The first good spot has to *be* good for a player who takes the
+        // first: at 4 the easy opponent poured its earth into deep water off
+        // its coast and out-scored nobody.
+        Spot::Build if !t.thorough => EASY_BUILD,
         Spot::Build => 4,
         Spot::Dig => 3,
         Spot::Spill => 1,

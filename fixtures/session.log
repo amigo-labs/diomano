@@ -14,8 +14,8 @@ telegraph_ticks 900
 impact_ticks 600
 recovery_ticks 7500
 lull_ticks 2700
-escalation 150
-strength 48
+escalation 134
+strength 60
 # profile: cataclysm
 ticks 2400
 c 5 0 2 4 52 52 0
