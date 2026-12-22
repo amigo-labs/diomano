@@ -98,7 +98,7 @@ export function mergeGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeom
  * A GLB with one mesh — or several, picked by name — whose first primitive is an indexed or non-indexed
  * triangle list of `POSITION` and `NORMAL` accessors, both `VEC3` of floats, in
  * the binary chunk — optionally with a float `COLOR_0` (`VEC3` or `VEC4`) and
- * a float `_TEAM` scalar. That is what `scripts/build-figure.mjs` writes and what a
+ * float `_TEAM` and `_LIMB` scalars. That is what `scripts/build-figure.mjs` writes and what a
  * plain Blender or `gltf-transform` export produces. It is *not* the whole
  * format: no Draco, no KTX2, no sparse accessors, no node transforms. A
  * replacement model has to be one of the simple kind, and `docs/ASSETS.md` says
@@ -219,6 +219,14 @@ export function readGlb(buffer: ArrayBuffer, meshName?: string): THREE.BufferGeo
     geometry.setAttribute(
       "team",
       new THREE.BufferAttribute(read(teamAccessor, "_TEAM", ["SCALAR"]).data, 1),
+    );
+  }
+  // Which limb of the figure a vertex swings with (`LIMB` in `vegetation.ts`).
+  const limbAccessor = primitive.attributes._LIMB;
+  if (limbAccessor !== undefined) {
+    geometry.setAttribute(
+      "limb",
+      new THREE.BufferAttribute(read(limbAccessor, "_LIMB", ["SCALAR"]).data, 1),
     );
   }
 

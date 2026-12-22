@@ -1,21 +1,24 @@
-# A broadleaf: a trunk that flares at the root, two boughs, and a crown of one
-# large mass and three lobes — decimated spheres, so no two facets agree and
-# the outline is a tree's rather than a ball's. The underside is darker by the
-# occlusion bake, not by paint.
+# A broadleaf: a trunk that flares at the root, two boughs, and a crown of six
+# puffs, dark below and light on top, shaded round like the board's trees. The
+# folds between the puffs are the occlusion bake's.
 
 def sq(h) = [(-h, -h), (h, -h), (h, h), (-h, h)]
 
 trunk = revolve([(0, 0), (0.17, 0), (0.10, 0.07), (0.072, 0.30), (0.058, 0.62), (0, 0.62)], segs=6)
-  | mat("bark", color=(0.48, 0.35, 0.23))
+  | mat("bark", color=(0.34, 0.21, 0.12))
 boughs = sweep(sq(0.026), [(0, 0, 0.42), (0.24, 0.08, 0.68)], scale_end=0.55)
   | add(sweep(sq(0.024), [(0, 0, 0.46), (-0.2, -0.16, 0.72)], scale_end=0.55))
-  | mat("bark", color=(0.48, 0.35, 0.23))
+  | mat("bark", color=(0.34, 0.21, 0.12))
 
-crown = sphere(0.40, at=(0, 0, 0.82)) | decimate(faces=56) | scale(1.0, 1.0, 0.82) | move(0, 0, 0.14)
-  | mat("leaf", color=(0.31, 0.61, 0.20))
-lobe1 = sphere(0.23, at=(0.27, 0.08, 0.66)) | decimate(faces=18)
-  | mat("leaf_dark", color=(0.26, 0.53, 0.17))
-lobe2 = sphere(0.21, at=(-0.22, -0.18, 0.72)) | decimate(faces=18)
-  | mat("leaf_dark", color=(0.26, 0.53, 0.17))
-lobe3 = sphere(0.19, at=(-0.06, 0.24, 0.98)) | decimate(faces=18)
-  | mat("leaf_light", color=(0.37, 0.67, 0.24))
+puff0 = sphere(0.36) | decimate(faces=44) | scale(1, 1, 0.9) | move(0, 0, 0.98)
+  | mat("leaf", color=(0.29, 0.58, 0.15))
+puff1 = sphere(0.27) | decimate(faces=32) | scale(1, 1, 0.85) | move(0.25, 0.06, 0.76)
+  | mat("leaf_dark", color=(0.20, 0.45, 0.11))
+puff2 = sphere(0.26) | decimate(faces=32) | scale(1, 1, 0.85) | move(-0.23, -0.14, 0.8)
+  | mat("leaf_dark", color=(0.20, 0.45, 0.11))
+puff3 = sphere(0.24) | decimate(faces=32) | scale(1, 1, 0.9) | move(-0.04, 0.25, 0.84)
+  | mat("leaf", color=(0.29, 0.58, 0.15))
+puff4 = sphere(0.24) | decimate(faces=32) | scale(1, 1, 0.9) | move(0.1, -0.22, 0.92)
+  | mat("leaf", color=(0.29, 0.58, 0.15))
+puff5 = sphere(0.21) | decimate(faces=32) | scale(1, 1, 0.85) | move(-0.04, 0.04, 1.24)
+  | mat("leaf_light", color=(0.42, 0.70, 0.20))

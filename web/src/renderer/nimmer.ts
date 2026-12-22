@@ -24,7 +24,7 @@ import { BASE_RADIUS, HEIGHT_TO_RADIUS } from "./scale";
 import type { View } from "./view";
 
 /** How many, by quality tier. */
-const SWARM = [500, 1400, 3200] as const;
+const SWARM = [500, 1400, 2000] as const;
 /** Depth that drowns: `TERRACE` in the simulation. */
 const DEADLY = 8;
 /** Ticks between looks at the coast: calm, and while a wave is moving it. */
@@ -35,116 +35,222 @@ const SHORE_REACH = 3;
 /** How many come to someone who has gone in. */
 const FEAST = 14;
 
-const BODY = new THREE.Color(0.012, 0.03, 0.034);
-const BELLY = new THREE.Color(0.05, 0.1, 0.095);
-const FIN = new THREE.Color(0.02, 0.055, 0.06);
-const THROAT = new THREE.Color(0.55, 0.02, 0.015);
-const TOOTH = new THREE.Color(0.86, 0.83, 0.68);
+const BODY = new THREE.Color(0.012, 0.026, 0.03);
+/** The back's wet teal, and the paler throat and belly. */
+const SHEEN = new THREE.Color(0.012, 0.075, 0.08);
+const BELLY = new THREE.Color(0.06, 0.11, 0.1);
+const FIN = new THREE.Color(0.015, 0.045, 0.05);
+const THROAT = new THREE.Color(0.5, 0.02, 0.015);
+const TOOTH = new THREE.Color(0.9, 0.84, 0.66);
 const EYE = new THREE.Color(1.9, 1.35, 0.12);
+const PUPIL = new THREE.Color(0.004, 0.004, 0.004);
 
 type P = readonly [number, number, number];
+/** One ring of a body: `[z, y, half width, half height]`. */
+type Ring = readonly [number, number, number, number];
+type Paint = (p: P) => THREE.Color;
 
-function mesh(points: P[], colour: (p: P) => THREE.Color): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(points.flat()), 3));
-  const colours = points.flatMap((p) => colour(p).toArray());
-  g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colours), 3));
-  g.computeVertexNormals();
-  return g;
+function mesh(points: readonly P[], paint: Paint, index?: number[]): THREE.BufferGeometry {
+  const indexed = new THREE.BufferGeometry();
+  indexed.setAttribute("position", new THREE.BufferAttribute(new Float32Array(points.flat()), 3));
+  const colours = points.flatMap((p) => paint(p).toArray());
+  indexed.setAttribute("color", new THREE.BufferAttribute(new Float32Array(colours), 3));
+  if (index) indexed.setIndex(index);
+  // Shared corners give a round body its round shading; then unshared, because
+  // that is what `mergeGeometries` takes.
+  indexed.computeVertexNormals();
+  return index ? indexed.toNonIndexed() : indexed;
 }
 
-/** A tube through `[z, y, half width, half height]` rings, five-sided. */
-function loft(
-  rings: readonly (readonly [number, number, number, number])[],
-  colour: (p: P) => THREE.Color,
-): THREE.BufferGeometry {
-  const SIDES = 5;
-  const at = (r: readonly [number, number, number, number], s: number): P => {
-    const a = (s / SIDES) * Math.PI * 2 + Math.PI / 2;
-    return [Math.cos(a) * r[2], r[1] + Math.sin(a) * r[3], r[0]];
-  };
-  const out: P[] = [];
-  for (let i = 0; i + 1 < rings.length; i++) {
-    const a = rings[i] as readonly [number, number, number, number];
-    const b = rings[i + 1] as readonly [number, number, number, number];
-    for (let s = 0; s < SIDES; s++) {
-      out.push(at(a, s), at(a, s + 1), at(b, s), at(b, s), at(a, s + 1), at(b, s + 1));
+/** A smooth tube through `rings`, shifted `x` sideways. Open at both ends. */
+function loft(rings: readonly Ring[], sides: number, paint: Paint, x = 0): THREE.BufferGeometry {
+  const points: P[] = [];
+  const index: number[] = [];
+  rings.forEach(([z, y, w, h], i) => {
+    for (let s = 0; s < sides; s++) {
+      const a = (s / sides) * Math.PI * 2 + Math.PI / 2;
+      points.push([x + Math.cos(a) * w, y + Math.sin(a) * h, z]);
+      if (i + 1 === rings.length) continue;
+      const here = i * sides + s;
+      const beside = i * sides + ((s + 1) % sides);
+      index.push(here, beside, here + sides, here + sides, beside, beside + sides);
     }
-  }
-  return mesh(out, colour);
+  });
+  return mesh(points, paint, index);
 }
 
-/** One creature, two units long, looking along +Z with +Y up. */
-function creature(): THREE.BufferGeometry {
-  const skin = (p: P): THREE.Color => (p[1] < -0.06 ? BELLY : BODY);
+/** A limb or a thorn: a tapering tube from `a` to `b`, to a point if `rb` is 0. */
+function spike(
+  a: P,
+  b: P,
+  ra: number,
+  rb: number,
+  sides: number,
+  colour: THREE.Color,
+): THREE.BufferGeometry {
+  const from = new THREE.Vector3(...a);
+  const to = new THREE.Vector3(...b);
+  const along = to.clone().sub(from).normalize();
+  const u = new THREE.Vector3(0, 1, 0);
+  if (Math.abs(along.y) > 0.9) u.set(0, 0, 1);
+  u.cross(along).normalize();
+  const v = along.clone().cross(u);
+  const ring = (at: THREE.Vector3, r: number, s: number): P => {
+    const t = (s / sides) * Math.PI * 2;
+    const p = at
+      .clone()
+      .addScaledVector(u, Math.cos(t) * r)
+      .addScaledVector(v, Math.sin(t) * r);
+    return [p.x, p.y, p.z];
+  };
+  const points: P[] = [];
+  const index: number[] = [];
+  for (let s = 0; s < sides; s++) points.push(ring(from, ra, s));
+  if (rb > 0) for (let s = 0; s < sides; s++) points.push(ring(to, rb, s));
+  else points.push(b);
+  for (let s = 0; s < sides; s++) {
+    const n = (s + 1) % sides;
+    if (rb > 0) index.push(s, n, sides + s, sides + s, n, sides + n);
+    else index.push(s, n, sides);
+  }
+  return mesh(points, () => colour, index);
+}
+
+/**
+ * One creature, two units long, looking along +Z with +Y up, after the concept
+ * board "Die Nimmer": a blunt, heavy head that is mostly mouth, brows over slit
+ * yellow eyes, needle teeth, clawed arms held forward, thorns down the back and
+ * a forked tail.
+ *
+ * `fine` is tier 2. Tier 1 draws the same animal with fewer sides, fewer teeth
+ * and a single thorn for a hand.
+ */
+function creature(fine: boolean): THREE.BufferGeometry {
+  const round = fine ? 8 : 5;
+  const skin: Paint = ([, y, z]) => {
+    if (y < -0.1) return BELLY;
+    return BODY.clone().lerp(SHEEN, Math.max(0, Math.min(1, 0.5 - z * 0.7)) * 0.8);
+  };
+  const upper: Ring[] = [
+    [0.4, 0.1, 0.27, 0.23],
+    [0.62, 0.2, 0.27, 0.17],
+    [0.84, 0.22, 0.21, 0.13],
+    [1.0, 0.19, 0.12, 0.08],
+    [1.05, 0.17, 0.01, 0.01],
+  ];
+  const lower: Ring[] = [
+    [0.4, -0.12, 0.23, 0.12],
+    [0.64, -0.24, 0.21, 0.08],
+    [0.86, -0.28, 0.14, 0.06],
+    [0.97, -0.27, 0.01, 0.01],
+  ];
   const parts = [
     loft(
       [
-        [-1.0, 0, 0.012, 0.03],
-        [-0.6, 0, 0.06, 0.1],
-        [-0.15, 0, 0.13, 0.18],
-        [0.25, 0.02, 0.17, 0.22],
-        [0.5, 0.03, 0.18, 0.2],
+        [-1.0, 0.02, 0.015, 0.05],
+        [-0.68, 0, 0.06, 0.11],
+        [-0.32, 0, 0.14, 0.19],
+        [0.05, 0.01, 0.22, 0.25],
+        [0.32, 0.02, 0.26, 0.27],
+        [0.5, 0.02, 0.23, 0.22],
       ],
+      round,
       skin,
     ),
-    // The upper jaw, thrown back, and the lower, dropped.
-    loft(
-      [
-        [0.46, 0.12, 0.18, 0.13],
-        [0.72, 0.24, 0.14, 0.08],
-        [0.97, 0.35, 0.05, 0.03],
-      ],
-      () => BODY,
-    ),
-    loft(
-      [
-        [0.46, -0.1, 0.16, 0.09],
-        [0.72, -0.26, 0.12, 0.05],
-        [0.93, -0.33, 0.05, 0.03],
-      ],
-      skin,
-    ),
-    // The throat.
+    loft(upper, round, () => BODY),
+    loft(lower, round, skin),
+    // The throat, and the tongue on the jaw in front of it.
     mesh(
       [
-        [-0.14, 0.12, 0.56],
-        [-0.14, -0.12, 0.56],
-        [0.14, 0.12, 0.56],
-        [0.14, 0.12, 0.56],
-        [-0.14, -0.12, 0.56],
-        [0.14, -0.12, 0.56],
+        [-0.2, 0.12, 0.52],
+        [-0.17, -0.16, 0.52],
+        [0.2, 0.12, 0.52],
+        [0.17, -0.16, 0.52],
+        [0, -0.18, 0.86],
       ],
       () => THROAT,
+      [0, 1, 2, 2, 1, 3, 1, 4, 3],
     ),
   ];
   const blade = (a: P, b: P, c: P, colour: THREE.Color): void => {
     parts.push(mesh([a, b, c], () => colour));
   };
-  // Needle teeth, both rows, longest in front.
+  const thorn = (a: P, b: P, r: number, colour: THREE.Color): void => {
+    parts.push(spike(a, b, r, 0, 3, colour));
+  };
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 4; i++) {
-      const z = 0.62 + i * 0.1;
-      const x = side * (0.145 - i * 0.03);
-      const long = 0.13 + i * 0.025;
-      const up = 0.14 + i * 0.045;
-      const down = -0.17 - i * 0.035;
-      blade([x, up, z - 0.035], [x, up, z + 0.035], [x * 0.9, up - long, z], TOOTH);
-      blade([x, down, z - 0.03], [x, down, z + 0.03], [x * 0.9, down + long * 0.9, z], TOOTH);
+    // Needle teeth along both jaws, longest in front.
+    const teeth = fine ? 5 : 3;
+    for (let i = 0; i < teeth; i++) {
+      const t = i / (teeth - 1);
+      const x = side * (0.23 - 0.18 * t * t);
+      const z = 0.62 + 0.36 * t;
+      const long = 0.13 + 0.07 * t;
+      thorn([x, 0.1, z], [x * 0.96, 0.1 - long, z + 0.02], 0.032, TOOTH);
+      if (fine || i > 0) {
+        const low = side * (0.18 - 0.13 * t * t);
+        thorn([low, -0.23, z - 0.08], [low, -0.23 + long * 0.9, z - 0.05], 0.028, TOOTH);
+      }
     }
-    // Slit eyes under a brow.
-    blade([side * 0.17, 0.17, 0.5], [side * 0.15, 0.26, 0.6], [side * 0.13, 0.22, 0.74], EYE);
-    // Clawed arms, held forward.
-    blade([side * 0.14, -0.08, 0.2], [side * 0.14, -0.08, 0.06], [side * 0.42, -0.2, 0.42], FIN);
-    blade([side * 0.38, -0.16, 0.34], [side * 0.42, -0.22, 0.4], [side * 0.36, -0.24, 0.62], TOOTH);
+    // A brow, and under it the eye: its own light, with a slit in it.
+    const eye: P = [side * 0.255, 0.27, 0.66];
+    const lens: P[] = [[eye[0] + side * 0.03, eye[1], eye[2] + 0.02]];
+    const rim = fine ? 6 : 4;
+    const fan: number[] = [];
+    for (let k = 0; k < rim; k++) {
+      const a = (k / rim) * Math.PI * 2;
+      lens.push([
+        eye[0] - side * 0.035 * Math.cos(a),
+        eye[1] + Math.sin(a) * 0.075,
+        eye[2] + Math.cos(a) * 0.085,
+      ]);
+      fan.push(0, 1 + k, 1 + ((k + 1) % rim));
+    }
+    parts.push(mesh(lens, () => EYE, fan));
+    const slit = eye[0] + side * 0.036;
+    blade(
+      [slit, eye[1] + 0.055, eye[2] + 0.02],
+      [slit, eye[1] - 0.055, eye[2] + 0.02],
+      [slit - side * 0.006, eye[1], eye[2] + 0.05],
+      PUPIL,
+    );
+    parts.push(
+      loft(
+        [
+          [0.46, 0.36, 0.03, 0.03],
+          [0.62, 0.37, 0.075, 0.05],
+          [0.84, 0.28, 0.02, 0.02],
+        ],
+        fine ? 5 : 3,
+        () => BODY,
+        side * 0.21,
+      ),
+    );
+    // Arms held forward: elbow out, claws down.
+    const elbow: P = [side * 0.44, -0.02, 0.2];
+    const wrist: P = [side * 0.48, -0.22, 0.46];
+    const limb = fine ? 5 : 3;
+    parts.push(spike([side * 0.2, -0.08, 0.12], elbow, 0.075, 0.055, limb, FIN));
+    parts.push(spike(elbow, wrist, 0.055, 0.045, limb, BODY));
+    for (const spread of fine ? [-1, 0, 1] : [0]) {
+      thorn(
+        wrist,
+        [wrist[0] + spread * 0.1, -0.31, 0.62 - Math.abs(spread) * 0.04],
+        fine ? 0.03 : 0.045,
+        fine ? FIN : TOOTH,
+      );
+    }
   }
-  // Spines down the back, and the tail.
-  for (let i = 0; i < 5; i++) {
-    const z = 0.34 - i * 0.24;
-    const base = 0.2 - i * 0.03;
-    blade([0, base, z], [0, base - 0.03, z - 0.16], [0, base + 0.24 - i * 0.03, z - 0.2], FIN);
+  // Thorns down the back, leaning to the tail, and the forked tail itself.
+  const thorns = fine ? 7 : 4;
+  for (let i = 0; i < thorns; i++) {
+    const t = i / (thorns - 1);
+    const z = 0.36 - t * 1.05;
+    const base = 0.26 - 0.17 * t * t;
+    thorn([0, base - 0.03, z], [0, base + 0.2 - 0.09 * t, z - 0.15], 0.045, FIN);
   }
-  blade([0, 0, -0.9], [0, 0.32, -1.25], [0, -0.26, -1.2], FIN);
+  blade([0, 0.05, -0.9], [0, 0.36, -1.32], [0, 0.02, -1.12], FIN);
+  blade([0, -0.02, -0.9], [0, 0.02, -1.12], [0, -0.3, -1.26], FIN);
   return mergeGeometries(parts);
 }
 
@@ -160,7 +266,7 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
   const count = SWARM[Math.min(Math.max(tier, 0), 2)] ?? SWARM[1];
   const cell = (Math.PI * 0.5 * BASE_RADIUS) / sim.N;
 
-  const source = creature();
+  const source = creature(tier >= 2);
   const geometry = new THREE.InstancedBufferGeometry();
   for (const name of ["position", "normal", "color"]) {
     geometry.setAttribute(name, source.getAttribute(name));
@@ -203,6 +309,7 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
       varying vec3 vColour;
       varying vec3 vNormal2;
       varying vec3 vUp;
+      varying vec3 vEye;
       void main() {
         float wild = max(uWarning, uSurge);
         float fed = 1.0 - smoothstep(1.5, 3.5, uTime - aSeed.z);
@@ -217,7 +324,8 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
         float a = aSeed.y * 6.2832 + way * uTime * (0.5 + aSeed.x * 0.9);
         vec3 out1 = east * cos(a) + north * sin(a);
         vec3 ahead = (north * cos(a) - east * sin(a)) * way;
-        float swim = uCell * (0.25 + 0.75 * fract(aSeed.y * 7.31));
+        // Tight enough that one living right on the shore stays in the water.
+        float swim = uCell * (0.15 + 0.35 * fract(aSeed.y * 7.31));
 
         // A leap every few seconds, oftener and higher as the wave comes.
         float beat = fract(uTime * (0.16 + 0.22 * wild) + aSeed.x * 13.7);
@@ -241,6 +349,7 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
         vColour = color;
         vNormal2 = side * normal.x + top * normal.y + fwd * normal.z;
         vUp = up;
+        vEye = cameraPosition - world;
         gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
       }
     `,
@@ -249,14 +358,19 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
       varying vec3 vColour;
       varying vec3 vNormal2;
       varying vec3 vUp;
+      varying vec3 vEye;
       uniform vec3 uSunDirection;
       void main() {
         vec3 n = normalize(vNormal2) * (gl_FrontFacing ? 1.0 : -1.0);
         float sun = max(dot(n, uSunDirection), 0.0);
         float sky = 0.5 + 0.5 * dot(n, vUp);
         vec3 lit = vColour * (0.35 + 0.35 * sky + 0.9 * sun);
-        // Wet skin: a cold edge from the sky, on the dark parts only.
-        lit += vec3(0.05, 0.10, 0.12) * pow(sun, 6.0) * step(vColour.r, 0.1);
+        // Wet skin, on the dark parts only: the sun's glint, and the sky's cold
+        // edge where the body turns away.
+        vec3 eye = normalize(vEye);
+        float glint = pow(max(dot(n, normalize(eye + uSunDirection)), 0.0), 40.0);
+        float edge = pow(1.0 - max(dot(n, eye), 0.0), 3.0) * sky;
+        lit += (vec3(0.32, 0.37, 0.39) * glint + vec3(0.05, 0.13, 0.16) * edge) * step(vColour.r, 0.1);
         // The eyes are their own light.
         gl_FragColor = vec4(vColour.r > 1.0 ? vColour : lit, 1.0);
       }

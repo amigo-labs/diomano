@@ -319,7 +319,6 @@ const SCRUB_GREEN = 0x5c7a2c;
 const COCONUT = 0x6b4a2a;
 const WALL = 0xe8dcc2;
 const THATCH = 0xc9a86a;
-const TILE = 0xb85c3a;
 const STONE = 0xb9b3a4;
 const STONE_DARK = 0x948e80;
 const DOOR = 0x5a3d26;
@@ -623,14 +622,32 @@ export function buildingModels(tier: ModelTier): BuildingModels {
   if (tier < 2) {
     // Blocks, as tier 1 always was, but each under a pyramid roof in the side's
     // colour: a box alone said neither "building" nor whose. 16 triangles a
-    // block, 28 for the citadel's two, and the wall stays a plain slab.
+    // block (20 for the house, which has a gable), 28 for the citadel's two, and
+    // the wall stays a plain slab.
     const block = (w: number, h: number, d: number, roof: number): THREE.BufferGeometry[] => [
       tint(at(new THREE.BoxGeometry(w, h, d), 0, h / 2, 0), WALL),
       teamPart(tint(at(pyramid(w * 1.12, roof, d * 1.12), 0, h, 0), CLOTH)),
     ];
     return {
       hut: mergeGeometries(block(0.9, 0.6, 0.9, 0.45)),
-      house: mergeGeometries(block(1.0, 0.65, 0.8, 0.42)),
+      house: mergeGeometries([
+        tint(at(new THREE.BoxGeometry(0.88, 0.5, 0.64), 0, 0.25, 0), WALL),
+        // A gable, so a house is not a bigger hut: 8 triangles.
+        teamPart(
+          tint(
+            profile(
+              [
+                [-0.5, 0.46],
+                [0.5, 0.46],
+                [0, 1.06],
+              ],
+              [[0, 1, 2]],
+              1.06,
+            ),
+            CLOTH,
+          ),
+        ),
+      ]),
       tower: mergeGeometries(block(0.6, 1.15, 0.6, 0.38)),
       wall: mergeGeometries([tint(at(new THREE.BoxGeometry(1.0, 0.3, 0.16), 0, 0.15, 0), STONE)]),
       citadel: mergeGeometries([
@@ -716,7 +733,8 @@ function hut(): THREE.BufferGeometry {
 /**
  * A timber-framed house: plaster walls between corner posts, a top plate and
  * a rail, a gable roof that overhangs the eaves, a chimney through it, a ridge
- * board in the side's colour and the side's banner beside the door. 132
+ * board on it and the side's banner beside the door. The whole roof is the
+ * side's, as in the kit that takes this one's place. 132
  * triangles.
  */
 function house(): THREE.BufferGeometry {
@@ -754,34 +772,35 @@ function house(): THREE.BufferGeometry {
     // The roof: a chevron of two slabs, open at the gables. The three-sided
     // cylinder it replaces was meant to be this and was rotated so its apex
     // pointed sideways — a lean-to with one vertical face.
-    tint(
-      profile(
-        [
-          [-SPAN / 2, EAVE],
-          [0, RIDGE],
-          [SPAN / 2, EAVE],
-          [SPAN / 2, EAVE - SLAB],
-          [0, RIDGE - SLAB],
-          [-SPAN / 2, EAVE - SLAB],
-        ],
-        // Each slab is a quad, split on its diagonal.
-        [
-          [0, 5, 4],
-          [0, 4, 1],
-          [1, 4, 3],
-          [1, 3, 2],
-        ],
-        1.06,
+    teamPart(
+      tint(
+        profile(
+          [
+            [-SPAN / 2, EAVE],
+            [0, RIDGE],
+            [SPAN / 2, EAVE],
+            [SPAN / 2, EAVE - SLAB],
+            [0, RIDGE - SLAB],
+            [-SPAN / 2, EAVE - SLAB],
+          ],
+          // Each slab is a quad, split on its diagonal.
+          [
+            [0, 5, 4],
+            [0, 4, 1],
+            [1, 4, 3],
+            [1, 3, 2],
+          ],
+          1.06,
+        ),
+        CLOTH,
       ),
-      TILE,
     ),
     // The frame: a plate along the top of the walls and a rail at the height
     // of the door's lintel. Boxes a hair larger than the walls, so they band
     // all four faces at once.
     tint(at(new THREE.BoxGeometry(W + 0.04, 0.05, D + 0.04), 0, H - 0.02, 0), TIMBER),
     tint(at(new THREE.BoxGeometry(W + 0.025, 0.035, D + 0.025), 0, 0.31, 0), TIMBER),
-    // Along the ridge, sitting on it: from straight above, a stripe of the side.
-    teamPart(tint(at(new THREE.BoxGeometry(1.1, 0.06, 0.1), 0, RIDGE, 0), CLOTH)),
+    tint(at(new THREE.BoxGeometry(1.1, 0.06, 0.1), 0, RIDGE, 0), TIMBER),
     tint(at(new THREE.BoxGeometry(0.15, 0.28, 0.05), 0.2, 0.14, D / 2), DOOR),
     // Far enough off the ridge that it clears the roof: at z = 0.2 the roof
     // surface is at ~0.69, and the stack tops out at 0.95.

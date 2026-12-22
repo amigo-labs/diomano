@@ -1,34 +1,23 @@
-# A round wattle hut: a stone footing, a plastered wall, a door in a timber
-# frame, a window, thatch in two courses, and the side's colour twice — the
-# upper course dyed for the view from above, a pennant for the view from the
-# side. Z is up and -Y is the front; one unit is the footprint.
+# A round hut: the house's materials on the smallest thing a people builds. A
+# stone footing, plaster between posts, a lit round window, and a bell of tile
+# courses in the side's colour that runs up to a knob.
+# Z is up and -Y is the front; one unit is the footprint.
 
-footing = cyl(0.42, 0.07, segs=12, z0=0)
-  | mat("stone", color=(0.58, 0.56, 0.50))
-wall = cyl(0.38, 0.40, segs=12, z0=0.05)
-  | mat("plaster", color=(0.91, 0.86, 0.76))
+def plaster(m) = m | mat("plaster", color=(0.93, 0.89, 0.80))
+def timber(m) = m | mat("timber", color=(0.30, 0.17, 0.09))
+def stone(m) = m | mat("stone", color=(0.66, 0.61, 0.55))
+def shadow(m) = m | mat("door", color=(0.24, 0.15, 0.09))
+def glass(m) = m | mat("glass", color=(1.0, 0.72, 0.22))
+def tile(m) = m | mat("team", color=(1, 1, 1))
+def tile_b(m) = m | mat("team_b", color=(0.76, 0.76, 0.76))
 
-# The frame stands proud of the wall and the door sits back in it.
-frame = box(0.22, 0.07, 0.31, at=(0, -0.365, 0.2))
-  | cut(box(0.15, 0.2, 0.27, at=(0, -0.365, 0.18)))
-  | mat("timber", color=(0.43, 0.30, 0.19))
-door = box(0.15, 0.04, 0.27, at=(0, -0.36, 0.185))
-  | mat("door", color=(0.35, 0.24, 0.15))
-window = box(0.05, 0.11, 0.1, at=(0.365, 0, 0.29))
-  | mat("door", color=(0.35, 0.24, 0.15))
-
-# Two courses of thatch: the lower one wide and shallow so the eave overhangs
-# the wall, the upper one steeper, a step between them.
-eave = cone(0.60, 0.33, 0.20, segs=12, z0=0.40)
-  | mat("thatch", color=(0.79, 0.66, 0.42))
-thatch = cone(0.40, 0.10, 0.26, segs=12, z0=0.56)
-  | mat("team", color=(1, 1, 1))
-cap = cone(0.12, 0.03, 0.10, segs=12, z0=0.81)
-  | mat("thatch_dark", color=(0.70, 0.57, 0.35))
-
-pole = cyl(0.016, 0.42, segs=5, z0=0.88)
-  | mat("timber", color=(0.43, 0.30, 0.19))
-pennant = extrude2d([(0, 0), (0.32, 0.075), (0, 0.15)], -0.008, 0.008)
-  | rot(90, 0, 0)
-  | move(0.012, 0, 1.13)
-  | mat("team", color=(1, 1, 1))
+footing = stone(cyl(0.40, 0.08, segs=10, z0=0))
+wall = plaster(cyl(0.35, 0.40, segs=10, z0=0.05))
+posts = timber(box(0.055, 0.055, 0.38, z0=0.07,
+  at=[(0.299, 0.172, 0), (0.000, 0.345, 0), (-0.299, 0.172, 0), (-0.244, -0.244, 0), (0.244, -0.244, 0)]))
+door = shadow(box(0.17, 0.06, 0.30, z0=0.07, at=(0, -0.34, 0)))
+lintel = timber(box(0.25, 0.08, 0.05, at=(0, -0.34, 0.39)))
+rounds = timber(cyl(0.085, 0.05, segs=8, axis=x, at=[(-0.345, 0, 0.29), (0.345, 0, 0.29)]))
+lights = glass(cyl(0.052, 0.06, segs=8, axis=x, at=[(-0.35, 0, 0.29), (0.35, 0, 0.29)]))
+roof = tile(revolve([(0, 0.4), (0.55, 0.4), (0.55, 0.422), (0.3467, 0.565), (0.363, 0.565), (0.363, 0.587), (0.2122, 0.73), (0.2222, 0.73), (0.2222, 0.752), (0.0971, 0.895), (0.1017, 0.895), (0.1017, 0.917), (0, 1.06)], segs=10))
+knob = tile_b(cyl(0.05, 0.07, segs=6, z0=1.01))

@@ -638,14 +638,14 @@ Everything that stands on the planet is built in `renderer/models.ts` from
 three's primitives and `mergeGeometries`; nothing is downloaded (§7.5). Two
 tiers, chosen once at start-up like the effects (§7.3):
 
-- Since the day look (below): `house` wears its whole roof in the owner's
-  colour, the hut its upper course of thatch, and the figure a hood.
+- Since the day look (below) a whole roof is in the owner's colour, on every
+  building and at both tiers, and so are the figure's hood and smock.
 - **Tier 1** is the set the game shipped with — a cone is a conifer, a block is
   a house, the population is boxes (`villager-low.glb`) — because the §7.6
   floor is integrated graphics and a forest is up to 8,700 instances. Two
-  additions since: every building block wears a pyramid roof in its owner's
-  colour (16 Δ, the citadel's two blocks 28, the wall a 12-Δ slab), and the
-  figure has a larger head, a cap of hair and its colours (216 Δ).
+  additions since: every building block wears a roof in its owner's colour (a
+  pyramid at 16 Δ, a gable on the house, the citadel's two blocks 28, the wall
+  a 12-Δ slab), and the figure is the tier-2 one with fewer sides (246 Δ).
 - **Tier 2** is the same silhouettes with their parts: conifers with a trunk and
   stacked tiers (~40 Δ), broadleaves with a root flare, branches and a lobed
   crown (~170 Δ), palms whose trunk curves and carries fronds and coconuts
@@ -655,19 +655,21 @@ tiers, chosen once at start-up like the effects (§7.3):
   (160 Δ), a citadel — keep, four corner towers, curtain walls, flags — for the
   tier-4 centre (264 Δ), and a crenellated wall segment around it (36 Δ); a
   crystal for pickups (16 Δ), an obelisk with banners for the magnet (172 Δ);
-  and a slightly chibi 476-triangle villager with a jaw, hair, shoulders, a
-  tabard, a belt and boots from the same generator (`scripts/build-figure.mjs`,
+  and an 892-triangle villager in a pointed hood and a belted smock, with a
+  round face and eyes, from the same generator (`scripts/build-figure.mjs`,
   which writes both files). Rounded fingers with knuckles and nails on the hand
   at either tier — it is two meshes.
 
 **The kit replaces the tier-2 buildings once it has loaded.** `kit.glb`
 (`docs/ASSETS.md`) is fetched behind the title card like the figure, and its
-hut (296 Δ), house (356 Δ), keep (396 Δ), wall segment (112 Δ), citadel
-(1,728 Δ) and magnet (200 Δ) take the place of the procedural ones — which are
+hut (508 Δ), house (1,124 Δ), keep (528 Δ), wall segment (112 Δ), citadel
+(1,952 Δ) and magnet (200 Δ) take the place of the procedural ones — which are
 what is drawn until then and what stays if the file never arrives. They are
 modelled in Forma (`models/*.forma`) rather than from three's primitives, so
 they have what booleans give: crenels cut out of a parapet, a door under a
-round arch, a batter under a keep. Their vertex colours carry baked ambient
+round arch, a batter under a keep, and since step 35 the look of the concept
+board: plaster between dark timbers, lit round windows, roofs in lapped courses
+of tile. Their vertex colours carry baked ambient
 occlusion, the only shadowing these objects have. The kit also brings three
 boulders (44–62 Δ, `models/*.hull`), scattered by the flora pass: on 7% of
 sampled bare-rock cells, and on 30% of cells that stand `SCREE_RELIEF` above
@@ -678,17 +680,21 @@ Tier 1 loads none of it.
 
 **The kit replaces the tier-2 flora too**, by the same swap: conifers in three
 or four skirts that lighten towards the tip (76 and 86 Δ), broadleaves with a
-flared trunk, two boughs and a crown of decimated masses (198 Δ), palms on a
+flared trunk, two boughs and a crown of six puffs, dark below and light on
+top (292 Δ), palms on a
 swept, tapering trunk with six two-jointed fronds (182 Δ), and scrub cut flat
 at the ground (42 Δ). Forma only makes closed solids, so every skirt and blade
 pays for a cap the open cones and planes of `models.ts` did not: at every
-instance cap the flora is about 0.8 M triangles where the procedural set was
+instance cap the flora is about 1.0 M triangles where the procedural set was
 about 0.6 M. A grown planet is far below the caps, and the number is unmeasured
 on the §7.6 floor like the rest of tier 2.
 
 Each model carries its triangle budget in its comment. A fully grown planet at
-every cap is around **0.6 M triangles at tier 2**, which integrated graphics
-rasterises comfortably and which tier 1 never pays.
+every cap was around **0.6 M triangles at tier 2** with the procedural set. With
+the kit, the villager and the Nimmer of step 35 the caps multiply out to about
+1.0 M of flora, 0.9 M of people, 0.8 M of Nimmer and, if every one of the 2,048
+blocks were a house, 2.3 M of buildings. No match comes near all of them at
+once, and it is unmeasured on integrated graphics; tier 1 never pays it.
 
 **Colour is a vertex attribute.** An `InstancedMesh` has one material and so
 one colour, which is why every broadleaf used to be green from the ground up.
@@ -854,13 +860,21 @@ What the story in `world.md` asked for, and what it replaced:
   behind and above the ring and touches nothing; what it holds hangs under it
   as clods, more of them the fuller it is, rising while it digs and sinking
   while it pours. The fingers bend in the vertex shader.
-- **The Nimmer** (`nimmer.ts`): 500 / 1400 / 3200 by tier, one draw call, all
-  movement in the vertex shader. They live only in water deep enough to kill,
+- **The Nimmer** (`nimmer.ts`): 500 / 1400 / 2000 by tier, one draw call, all
+  movement in the vertex shader. A blunt head that is mostly mouth, brows over
+  slit eyes, needle teeth, clawed arms and a thorned back; tier 1 has the same
+  animal with fewer sides, teeth and claws. 390 Δ each at tier 2, 0.8 M for the swarm. They live only in water deep enough to kill,
   within three cells of land and thickest at the shore, leap higher as the wave
   comes, and gather where somebody has gone under. Not simulated.
 - **Colours**: the two teams were pushed apart from the ground (a redder orange,
   a deeper blue) because daylight washed the old orange to yellow; soil is grass
   whether or not it is fertile, and how green it is says how fertile.
+
+- **People stand beside their house, not in it** (`stepAside` in
+  `vegetation.ts`). The simulation gathers a town on its centre cell, where the
+  building is, and they stuck out of its roof. And they look where they walk
+  (`stand`): the shared placement turned each about the normal from a zero that
+  differs across the sphere, which nobody saw until they had faces.
 
 ## Verb effects
 

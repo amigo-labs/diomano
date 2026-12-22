@@ -1,18 +1,22 @@
-# The spreading broadleaf: lower, wider, its crown in three flattened masses.
+# The spreading broadleaf: lower, wider, its crown in six flattened puffs.
 
 def sq(h) = [(-h, -h), (h, -h), (h, h), (-h, h)]
 
 trunk = revolve([(0, 0), (0.18, 0), (0.11, 0.06), (0.08, 0.26), (0.066, 0.52), (0, 0.52)], segs=6)
-  | mat("bark", color=(0.48, 0.35, 0.23))
+  | mat("bark", color=(0.34, 0.21, 0.12))
 boughs = sweep(sq(0.028), [(0, 0, 0.36), (0.34, -0.06, 0.58)], scale_end=0.55)
   | add(sweep(sq(0.026), [(0, 0, 0.38), (-0.30, 0.18, 0.60)], scale_end=0.55))
-  | mat("bark", color=(0.48, 0.35, 0.23))
+  | mat("bark", color=(0.34, 0.21, 0.12))
 
-crown = sphere(0.40, at=(0, 0, 0)) | decimate(faces=56) | scale(1.22, 1.22, 0.64) | move(0, 0, 0.78)
-  | mat("leaf", color=(0.31, 0.61, 0.20))
-lobe1 = sphere(0.25, at=(0, 0, 0)) | decimate(faces=18) | scale(1.1, 1.1, 0.75) | move(0.38, -0.08, 0.64)
-  | mat("leaf_dark", color=(0.26, 0.53, 0.17))
-lobe2 = sphere(0.24, at=(0, 0, 0)) | decimate(faces=18) | scale(1.1, 1.1, 0.75) | move(-0.34, 0.20, 0.66)
-  | mat("leaf_dark", color=(0.26, 0.53, 0.17))
-lobe3 = sphere(0.20, at=(0, 0, 0)) | decimate(faces=18) | scale(1.1, 1.1, 0.8) | move(0.04, 0.34, 0.80)
-  | mat("leaf_light", color=(0.37, 0.67, 0.24))
+puff0 = sphere(0.36) | decimate(faces=44) | scale(1, 1, 0.75) | move(0, 0, 0.84)
+  | mat("leaf", color=(0.29, 0.58, 0.15))
+puff1 = sphere(0.29) | decimate(faces=32) | scale(1, 1, 0.75) | move(0.38, -0.08, 0.7)
+  | mat("leaf_dark", color=(0.20, 0.45, 0.11))
+puff2 = sphere(0.28) | decimate(faces=32) | scale(1, 1, 0.75) | move(-0.36, 0.18, 0.72)
+  | mat("leaf_dark", color=(0.20, 0.45, 0.11))
+puff3 = sphere(0.25) | decimate(faces=32) | scale(1, 1, 0.8) | move(0.06, 0.34, 0.78)
+  | mat("leaf", color=(0.29, 0.58, 0.15))
+puff4 = sphere(0.25) | decimate(faces=32) | scale(1, 1, 0.8) | move(-0.1, -0.3, 0.8)
+  | mat("leaf", color=(0.29, 0.58, 0.15))
+puff5 = sphere(0.24) | decimate(faces=32) | scale(1, 1, 0.7) | move(0.1, 0.02, 1.04)
+  | mat("leaf_light", color=(0.42, 0.70, 0.20))

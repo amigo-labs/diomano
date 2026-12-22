@@ -34,7 +34,7 @@ export type PerPlayer = readonly [Rgb, Rgb];
  * dozen pixels tall has to carry its side on hue alone.
  */
 const HERALDRY: PerPlayer = [
-  [1.0, 0.24, 0.03],
+  [1.0, 0.17, 0.02],
   [0.06, 0.24, 0.92],
 ];
 
