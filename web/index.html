@@ -19,12 +19,28 @@
 
           .overlay      the title and end cards, outside the match (§9.4)
           .radial       the power menu, alive only while right-click holds it
-          .hud          four lines in a corner, a banner and a coaching line
+          .hud          a panel and the current task at the left edge, a banner
+          .posts        signposts at the edge to what is out of sight
+          .hand-label   what raising here would take
+          .touch-bar    the verbs as buttons, for fingers
           #fallback     an epitaph, if WebGL2 or WebAssembly is missing
 
         Everything else is a full-bleed canvas and a black page behind the
-        planet. Nothing in .hud takes a pointer event.
+        planet. Nothing in .hud takes a pointer event but the skip button.
       */
+      :root {
+        --mine: #ff9a4d;
+        --theirs: #8fb4ff;
+        --theirs-bar: #4f7fe8;
+        --flood: #e0563c;
+      }
+      /* "Deutlichere Farben": the pair of `palette.ts` that differs in brightness. */
+      body.contrast {
+        --mine: #ffd23f;
+        --theirs: #a9a2ff;
+        --theirs-bar: #3a2fa8;
+        --flood: #9a6bff;
+      }
       html,
       body {
         margin: 0;
@@ -117,12 +133,6 @@
         border-radius: 10px;
         background: rgba(255, 255, 255, 0.05);
       }
-      .overlay .steps svg {
-        display: block;
-        width: 96px;
-        margin: 0 auto 8px;
-        border-radius: 6px;
-      }
       .overlay .steps b {
         display: block;
         color: #ffe9c0;
@@ -147,16 +157,9 @@
         text-align: right;
         white-space: nowrap;
       }
-      .overlay .more {
-        color: #a3b7c9;
-        font-size: 13px;
-        margin: -14px 0 24px;
-      }
       /*
-        The way in. It used to be a line of grey text that pulsed at the very
-        bottom — the dimmest thing on a card whose whole purpose is to be left.
-        A click anywhere on the card still starts the match; this is what says
-        so, and what the keyboard lands on.
+        The way in, and the first thing on the card after one sentence. A click
+        anywhere else on the card starts the match too.
       */
       .overlay button.start {
         display: block;
@@ -232,16 +235,8 @@
         .overlay .level {
           margin-bottom: 12px;
         }
-        .overlay .more {
-          margin: -6px 0 12px;
-        }
         .overlay button.start {
           padding: 7px 30px;
-        }
-      }
-      @media (max-height: 760px) {
-        .overlay .steps svg {
-          display: none;
         }
       }
       /* A narrow window: the key above its verb instead of beside it. */
@@ -301,6 +296,7 @@
           500 15px/1.3 system-ui,
           sans-serif;
         text-align: center;
+        white-space: nowrap;
         padding: 9px 14px;
         min-width: 104px;
         cursor: pointer;
@@ -372,18 +368,6 @@
         color: #ffd75e;
         margin-top: 5px;
       }
-      /*
-        The title card's one setting. The card starts the match on any
-        pointerdown — `ui.ts` stops the slider's events before they reach it —
-        so this control has to look like a control, or a player will drag the
-        planet instead of the handle.
-      */
-      .overlay .settings {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        column-gap: 40px;
-      }
       .overlay .volume {
         display: flex;
         align-items: center;
@@ -423,6 +407,9 @@
         margin: 0;
         padding: 4px 14px;
       }
+      #title-level {
+        margin: 20px 0 14px;
+      }
       .overlay p.level:not(#title-level) {
         margin-top: 4px;
       }
@@ -443,10 +430,10 @@
         font-variant-numeric: tabular-nums;
       }
       .overlay table.waves tr.won td:last-child {
-        color: #ff9a4d;
+        color: var(--mine);
       }
       .overlay table.waves tr.lost td:last-child {
-        color: #8fb4ff;
+        color: var(--theirs);
       }
       .overlay table.waves tr.draw td:last-child {
         color: #c0cfdc;
@@ -475,17 +462,24 @@
       }
       .hud.hud-hidden {
         opacity: 0;
+        visibility: hidden;
       }
       /*
         A carrier, for the reason the coaching line has one: the camera puts
         sunlit sea and cloud in this corner as readily as space, and four lines
         of grey with a drop shadow did not survive either.
       */
-      .hud-panel {
+      .hud-side {
         position: absolute;
         top: 12px;
         left: 12px;
-        min-width: 172px;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+      }
+      .hud-panel {
+        min-width: 188px;
         padding: 9px 14px 12px;
         border-radius: 10px;
         background: rgba(13, 43, 69, 0.84);
@@ -523,10 +517,10 @@
         margin-top: 2px;
       }
       .hud-waves .won {
-        color: #ff9a4d;
+        color: var(--mine);
       }
       .hud-waves .lost {
-        color: #8fb4ff;
+        color: var(--theirs);
       }
       .hud-waves .draw,
       .hud-waves .skipped {
@@ -556,7 +550,7 @@
         height: 6px;
         margin-top: 3px;
         border-radius: 3px;
-        background: #4f7fe8;
+        background: var(--theirs-bar);
         overflow: hidden;
       }
       /*
@@ -573,10 +567,10 @@
         font-variant-numeric: tabular-nums;
       }
       .hud-land .mine {
-        color: #ff9a4d;
+        color: var(--mine);
       }
       .hud-land .theirs {
-        color: #8fb4ff;
+        color: var(--theirs);
       }
       .hud-caption {
         margin-top: 8px;
@@ -625,7 +619,7 @@
         display: block;
         height: 100%;
         width: 50%;
-        background: #ff9a4d;
+        background: var(--mine);
         transition: width 500ms ease;
       }
       /*
@@ -660,30 +654,359 @@
         color: #a9c2ff;
       }
       /*
-        One coaching line, retired the moment the player does the thing. It needs
-        a carrier and not just a shadow: the bottom of the frame is where the
-        camera puts the ground nearest the player, which is the brightest, most
-        detailed part of the picture, and grey text with a drop shadow simply
-        disappeared into a sunlit meadow.
+        The current task, on a slip under the panel: at the edge, where it covers
+        none of the ground it is about.
       */
       .hud-hint {
-        position: absolute;
-        bottom: 26px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: max-content;
-        max-width: min(34em, 84vw);
-        padding: 12px 20px;
-        font-size: 16px;
-        border-radius: 14px;
-        background: rgba(13, 43, 69, 0.86);
+        box-sizing: border-box;
+        width: 264px;
+        padding: 12px 14px 10px;
+        font-size: 15px;
+        line-height: 1.4;
+        border-radius: 10px;
+        border-left: 3px solid #ffe9c0;
+        background: rgba(13, 43, 69, 0.9);
         color: #f0ece2;
-        text-align: center;
         opacity: 0;
-        transition: opacity 600ms ease;
+        visibility: hidden;
+        transform: translateX(-12px);
+        transition:
+          opacity 400ms ease,
+          transform 400ms ease,
+          visibility 400ms;
       }
       .hud-hint.shown {
         opacity: 1;
+        visibility: visible;
+        transform: none;
+      }
+      .hud-hint p {
+        margin: 0;
+      }
+      .hud-hint footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 8px;
+        color: #a3b7c9;
+        font-size: 12px;
+      }
+      .hud-hint button {
+        margin: -4px -6px -4px 0;
+        padding: 4px 6px;
+        border: 0;
+        background: none;
+        color: #c0cfdc;
+        font: inherit;
+        text-decoration: underline;
+        pointer-events: auto;
+        cursor: pointer;
+      }
+      .hud-hint-bar,
+      .hud-wavebar {
+        height: 5px;
+        margin-top: 8px;
+        border-radius: 3px;
+        background: #08203a;
+        overflow: hidden;
+      }
+      .hud-hint-bar i,
+      .hud-wavebar i {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: #8ddf8a;
+      }
+      .hud-hint-bar[hidden] {
+        display: none;
+      }
+      /* The wait for the wave, filling up from the left. */
+      .hud-wavebar {
+        margin: 4px 0 2px;
+      }
+      .hud-wavebar i {
+        background: #6fb7e6;
+      }
+      .hud-wavebar.warning i {
+        background: #ff9d5e;
+      }
+      /* What the hatching on the land means, beside the number it is about. */
+      .hud-flood {
+        margin-top: 4px;
+        color: #c0cfdc;
+        font-size: 12px;
+      }
+      .hud-flood.gone {
+        display: none;
+      }
+      .hud-flood i {
+        display: inline-block;
+        width: 22px;
+        height: 10px;
+        margin-right: 6px;
+        border-bottom: 2px dashed var(--flood);
+        background: repeating-linear-gradient(135deg, var(--flood) 0 3px, transparent 3px 6px);
+      }
+      /* What a raise under the hand would take. Placed by `preview.ts`. */
+      .hand-label {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 3;
+        max-width: min(340px, calc(100vw - 16px));
+        padding: 5px 11px;
+        box-sizing: border-box;
+        border-radius: 8px;
+        background: rgba(13, 43, 69, 0.88);
+        color: #b6f5b0;
+        font:
+          13px/1.35 system-ui,
+          sans-serif;
+        text-align: center;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 160ms ease;
+      }
+      .hand-label.shown {
+        opacity: 1;
+      }
+      .hand-label.short {
+        color: #ffd08a;
+      }
+      body:not(.playing) .hand-label,
+      body:not(.playing) .posts {
+        display: none;
+      }
+      /* Signposts to what is out of sight. Placed by `pointers.ts`. */
+      .post {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 3;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        padding: 6px 10px;
+        border: 1px solid currentcolor;
+        border-radius: 10px;
+        background: rgba(13, 43, 69, 0.84);
+        color: #ffe9c0;
+        font:
+          600 12px/1.2 system-ui,
+          sans-serif;
+        white-space: nowrap;
+        cursor: pointer;
+        touch-action: none;
+      }
+      .posts.shown .post.shown {
+        display: flex;
+      }
+      .post:hover {
+        background: rgba(24, 66, 100, 0.96);
+      }
+      .post i {
+        width: 0;
+        height: 0;
+        border: 7px solid transparent;
+        border-right-width: 0;
+        border-left: 13px solid currentcolor;
+      }
+      .post.mine {
+        color: var(--mine);
+      }
+      .post.theirs {
+        color: var(--theirs);
+      }
+      .post.alert {
+        border-color: #ff6b5e;
+        background: #8f2318;
+        color: #fff;
+        animation: overlay-pulse 1.1s ease-in-out infinite;
+      }
+      /* The verbs under two thumbs. Built by `touch.ts`. */
+      .touch-bar {
+        position: fixed;
+        left: 50%;
+        bottom: max(12px, env(safe-area-inset-bottom));
+        z-index: 4;
+        display: none;
+        gap: 8px;
+        transform: translateX(-50%);
+      }
+      body.playing[data-input="touch"] .touch-bar {
+        display: flex;
+      }
+      .touch-bar button {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        width: 84px;
+        height: 64px;
+        border: 1px solid #6f8ba3;
+        border-radius: 14px;
+        background: rgba(13, 43, 69, 0.88);
+        color: #f0ece2;
+        font:
+          12px/1.2 system-ui,
+          sans-serif;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      .touch-bar b {
+        color: #ffe9c0;
+        font-size: 20px;
+      }
+      .touch-bar button.down {
+        border-color: #ffe9c0;
+        background: rgba(40, 92, 134, 0.96);
+      }
+      /* Settings: a card over a card. */
+      .overlay.settings-card {
+        z-index: 12;
+        background: rgba(9, 34, 56, 0.6);
+      }
+      .settings-card > div {
+        width: min(46em, 94vw);
+      }
+      .settings-end {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 12px;
+      }
+      .settings-card .settings-end button {
+        margin: 0;
+      }
+      .overlay h2 {
+        margin: 0 0 16px;
+        font-size: 24px;
+        font-weight: 400;
+      }
+      .overlay h3 {
+        margin: 20px 0 8px;
+        color: #ffe9c0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .settings-card .switch {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 6px 0;
+        text-align: left;
+        cursor: pointer;
+      }
+      .settings-card .switch input {
+        width: 18px;
+        height: 18px;
+        margin: 3px 0 0;
+        accent-color: #ffe9c0;
+      }
+      .settings-card .switch small {
+        display: block;
+        color: #a3b7c9;
+      }
+      .settings-card .bindings {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 4px 24px;
+      }
+      .settings-card .bindings > div {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        text-align: left;
+      }
+      .settings-card .bindings button {
+        min-width: 46px;
+        margin: 0;
+        padding: 3px 10px;
+      }
+      .settings-card .bindings button.chosen {
+        border-color: #ffe9c0;
+        color: #ffe9c0;
+      }
+      .settings-card .bind-note {
+        margin: 10px 0;
+        color: #c0cfdc;
+        font-size: 13px;
+      }
+      .overlay button.quiet {
+        padding: 5px 16px;
+      }
+      .overlay details {
+        margin-top: 14px;
+        color: #c0cfdc;
+      }
+      .overlay summary {
+        cursor: pointer;
+      }
+      .overlay details .premise {
+        margin-top: 14px;
+      }
+      /* Why a power cannot be used now. */
+      .radial-slice .why {
+        display: block;
+        color: #ffb3a6;
+        font-size: 12px;
+        font-weight: 400;
+      }
+      .radial-hub .why {
+        margin-top: 4px;
+        color: #ffb3a6;
+      }
+      .radial-slice.lit {
+        border-color: #ffe9c0;
+        box-shadow: 0 0 0 2px #ffe9c0;
+      }
+      /* "Weniger Bewegung". */
+      body.calm .post.alert,
+      body.calm .hud-land .grew b,
+      body.calm .overlay button.start:disabled {
+        animation: none;
+      }
+      @media (max-width: 700px), (max-height: 520px) {
+        .hud-caption,
+        .hud-verdict,
+        .hud-flood,
+        .hud-hand span {
+          display: none;
+        }
+        .hud-panel {
+          min-width: 150px;
+          padding: 7px 10px 8px;
+          font-size: 13px;
+        }
+        .hud-land b {
+          font-size: 17px;
+        }
+        .hud-hint {
+          width: 220px;
+          padding: 9px 11px 8px;
+          font-size: 13px;
+        }
+        .radial-slice {
+          min-width: 0;
+          padding: 7px 9px;
+          font-size: 13px;
+        }
+        .radial-hub {
+          max-width: 130px;
+          font-size: 12px;
+        }
+        .touch-bar button {
+          width: 78px;
+        }
+      }
+      @media (max-height: 520px) {
+        .hud-side {
+          flex-direction: row;
+        }
       }
       /*
         The controls, on demand. §8's "no HUD" already carries a recorded
@@ -755,65 +1078,42 @@
       The title card is markup, not `innerHTML`, so it is on screen the moment
       the document parses — before the entry module runs, let alone the wasm or
       the three.js chunk. `ui.ts` adopts this element rather than building one;
-      it fills the controls table from the single `CONTROLS` table in `verbs.ts`
-      and swaps the hint once the game behind it is ready to start.
+      it fills the controls table from `bindings.ts` when it is unfolded and arms
+      the button once the game behind it is ready to start.
     -->
     <div class="overlay" id="title">
       <div>
         <h1>diomano</h1>
         <p class="premise">
-          Ein Gott hob Land aus dem Meer, wurde müde und legte sich hin. Das ist die Welt. Nur
-          seine zwei Hände blieben wach, und jede liebt ein anderes Volk. Aber die Erde war das Bett
-          der Nimmer, und die sind aufgewacht. Dreimal holt das Meer Luft, dann kommen sie mit der
-          Welle. <b>Du bist eine der Hände.</b>
+          Du bist die Hand eines Gottes. Hebe Land aus dem Meer, damit dein Volk die Wellen
+          übersteht.
         </p>
-        <ol class="steps">
-          <li>
-            <svg viewBox="0 0 96 56" aria-hidden="true">
-              <path d="M0 40h96v16H0z" fill="#2f6f9f" />
-              <path d="M14 40l12-16h44l12 16z" fill="#5f9f4f" />
-              <path d="M44 24v-9l6-5 6 5v9z" fill="#ff9a2e" />
-              <path d="M30 20V6m-5 5l5-5 5 5" stroke="#ffe9c0" stroke-width="3" fill="none" />
-            </svg>
-            <b>Land bauen</b> Schütte an deiner Küste Land auf.
-          </li>
-          <li>
-            <svg viewBox="0 0 96 56" aria-hidden="true">
-              <path d="M8 56l12-34h56l12 34z" fill="#5f9f4f" />
-              <path d="M0 34q12-10 24 0t24 0 24 0 24 0v22H0z" fill="#2f6f9f" opacity=".85" />
-              <path d="M42 22v-9l6-5 6 5v9z" fill="#ff9a2e" />
-            </svg>
-            <b>Welle überstehen</b> Wer mehr trockenes Land hat, gewinnt die Welle; die letzte
-            entscheidet. Was am Ufer steht, holen die Nimmer.
-          </li>
-          <li>
-            <svg viewBox="0 0 96 56" aria-hidden="true">
-              <path d="M0 44h96v12H0z" fill="#2f6f9f" />
-              <path d="M0 44l8-14h18l8 14zM62 44l8-14h18l8 14z" fill="#5f9f4f" />
-              <path d="M30 44h36" stroke="#c9b48a" stroke-width="6" />
-              <path d="M12 30v-8l5-4 5 4v8z" fill="#ff9a2e" />
-              <path d="M74 30v-8l5-4 5 4v8z" fill="#4f86ff" />
-            </svg>
-            <b>Angreifen</b> Bei Ebbe führt ein Riff zum Gegner.
-          </li>
-        </ol>
-        <table id="title-controls"></table>
-        <p class="more">F1 zeigt im Spiel die ganze Steuerung.</p>
-        <div class="settings">
-        <p class="volume">
-          <label for="volume">Lautstärke</label>
-          <input id="volume" type="range" min="0" max="100" step="1" value="50" />
-          <output for="volume">50%</output>
-        </p>
+        <button type="button" class="start" id="title-hint" disabled>Lädt …</button>
         <p class="level" id="title-level">
           <span>Gegner</span>
           <button type="button" data-level="0" class="chosen">Leicht</button>
           <button type="button" data-level="1">Normal</button>
           <button type="button" data-level="2">Schwer</button>
         </p>
-        </div>
-        <button type="button" class="start" id="title-hint" disabled>Lädt …</button>
-        <p class="start-note">oder irgendwo klicken · Eingabetaste</p>
+        <button type="button" class="quiet" id="title-settings">Einstellungen</button>
+        <details id="title-more">
+          <summary>Geschichte und Steuerung</summary>
+          <p class="premise">
+            Ein Gott hob Land aus dem Meer, wurde müde und legte sich hin. Das ist die Welt. Nur
+            seine zwei Hände blieben wach, und jede liebt ein anderes Volk. Aber die Erde war das
+            Bett der Nimmer, und die sind aufgewacht. Dreimal holt das Meer Luft, dann kommen sie
+            mit der Welle.
+          </p>
+          <ol class="steps">
+            <li><b>Land bauen</b> Schütte an deiner Küste Land auf.</li>
+            <li>
+              <b>Welle überstehen</b> Wer mehr trockenes Land hat, gewinnt die Welle; die letzte
+              entscheidet. Was am Ufer steht, holen die Nimmer.
+            </li>
+            <li><b>Angreifen</b> Bei Ebbe führt ein Riff zum Gegner.</li>
+          </ol>
+          <table id="title-controls"></table>
+        </details>
       </div>
     </div>
     <div id="fallback"></div>

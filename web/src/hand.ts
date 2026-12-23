@@ -41,7 +41,7 @@
 
 import * as THREE from "three";
 import type { OrbitCamera } from "./camera";
-import { CODE, type Keys } from "./keys";
+import type { Keys } from "./keys";
 import type { Sim } from "./main";
 import { handGeometry, handSkin } from "./renderer/handModel";
 import { cellDirection, pickCell } from "./renderer/planet";
@@ -70,8 +70,19 @@ export interface Target {
   y: number;
 }
 
+/** The hand fades between these eye distances, in radii, down to `FADED`. */
+const FADE_NEAR = 1.4;
+const FADE_FAR = 2.0;
+const FADED = 0.34;
+
 export interface Hand {
   readonly group: THREE.Group;
+  /** Point the hand at a place on screen, in CSS pixels. A tap, or a gamepad's centre. */
+  aim(clientX: number, clientY: number): void;
+  /** Where on screen it is pointed, in CSS pixels. */
+  aimPoint(): { x: number; y: number };
+  /** Which way it is sculpting right now: 1 raises, -1 lowers, 0 rests. */
+  working(): number;
   /** The cell currently under the hand, or `null` if it is off the planet. */
   target(): Target | null;
   /**
@@ -133,12 +144,16 @@ export function createHand(
 ): Hand {
   const group = new THREE.Group();
 
-  // The hand itself: `renderer/handModel.ts`. Opaque, so it is drawn with the
-  // ground and the depth buffer sorts it against the sea; and it touches
-  // nothing. A god does not dig: the open hand hovers behind and above the cell
-  // it works, and the earth comes up to it.
+  // The hand itself: `renderer/handModel.ts`. It touches nothing. A god does
+  // not dig: the open hand hovers behind and above the cell it works, and the
+  // earth comes up to it. Drawn after everything on the ground, so that what it
+  // covers shows through when it fades close in.
   const skin = handSkin();
   const palm = new THREE.Mesh(handGeometry(), skin.material);
+  const palmDepth = new THREE.Mesh(palm.geometry, handSkin(skin.grip, true).material);
+  palm.add(palmDepth);
+  palmDepth.renderOrder = 11;
+  palm.renderOrder = 12;
 
   // What the hand carries, as clods hanging in the air under the palm — more of
   // them the more it holds. The matter budget of §4.2, shown as matter.
@@ -245,8 +260,8 @@ export function createHand(
   /** Set while the radial menu is open; see `setSuppressed`. */
   let suppressed = false;
 
-  const raiseHeld = (): boolean => mouseRaise || keys.held(CODE.raise);
-  const lowerHeld = (): boolean => mouseLower || keys.held(CODE.lower);
+  const raiseHeld = (): boolean => mouseRaise || keys.held("raise");
+  const lowerHeld = (): boolean => mouseLower || keys.held("lower");
 
   /** Whether a sculpt key or button is down, and which way it goes. */
   const sculptDirection = (): number => {
@@ -359,10 +374,16 @@ export function createHand(
   // came back from the menu aimed at the cell where it had opened, until the
   // pointer next crossed the canvas — so a key pressed right after closing it
   // acted on ground the pointer had left.
-  addEventListener("pointermove", (ev) => {
-    pointer.x = (ev.clientX / innerWidth) * 2 - 1;
-    pointer.y = -(ev.clientY / innerHeight) * 2 + 1;
+  //
+  // Not a finger: a finger on the planet turns it (`touch.ts`), and the hand
+  // stays where the last tap put it.
+  const aim = (clientX: number, clientY: number): void => {
+    pointer.x = (clientX / innerWidth) * 2 - 1;
+    pointer.y = -(clientY / innerHeight) * 2 + 1;
     updateTarget();
+  };
+  addEventListener("pointermove", (ev) => {
+    if (ev.pointerType !== "touch") aim(ev.clientX, ev.clientY);
   });
   // The sculpt keys. A press owes one step immediately — see `pendingTap` — and
   // `beforeTick` takes over for as long as the key stays down.
@@ -373,15 +394,15 @@ export function createHand(
     reported = false;
     stalled = false;
   };
-  keys.onPress(CODE.raise, () => press(1));
-  keys.onPress(CODE.lower, () => press(-1));
+  keys.onPress("raise", () => press(1));
+  keys.onPress("lower", () => press(-1));
 
   // The same two verbs on the mouse: left builds, right digs. The magnet moved
   // into the power menu with every other power, so neither button has a click
   // to tell apart from a hold — the test that once ended strokes by teleporting
   // the population has nothing to decide here.
   canvas.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0 && ev.button !== 2) return;
+    if (ev.pointerType === "touch" || (ev.button !== 0 && ev.button !== 2)) return;
     if (ev.button === 0) mouseRaise = true;
     else mouseLower = true;
     canvas.setPointerCapture(ev.pointerId);
@@ -435,6 +456,12 @@ export function createHand(
   return {
     group,
     target: () => current,
+    aim,
+    aimPoint: () => ({
+      x: ((pointer.x + 1) / 2) * innerWidth,
+      y: ((1 - pointer.y) / 2) * innerHeight,
+    }),
+    working: () => (active() && !suppressed ? sculptDirection() : 0),
 
     beforeTick(): void {
       if (!active() || suppressed) return;
@@ -538,6 +565,11 @@ export function createHand(
       const cellScale = (Math.PI * 0.5 * BASE_RADIUS) / sim.N;
       const size = cellScale * HAND_CELLS;
       palm.scale.setScalar(size);
+
+      // Close in, the hand is bigger on screen than what it is working on.
+      const away = (camera.camera.position.length() - FADE_NEAR) / (FADE_FAR - FADE_NEAR);
+      const seen = Math.min(Math.max(away, 0), 1);
+      skin.material.opacity = FADED + (1 - FADED) * seen * seen * (3 - 2 * seen);
 
       // Which way the hand points.
       //

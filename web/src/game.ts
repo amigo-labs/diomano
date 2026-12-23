@@ -18,24 +18,33 @@
 import * as THREE from "three";
 import { type Audio, createAudio } from "./audio";
 import { createCamera } from "./camera";
+import { createGamepad } from "./gamepad";
 import { createHand } from "./hand";
 import { createHud } from "./hud";
 import { createKeys } from "./keys";
 import { createLoop } from "./loop";
 import { type QualityTier, type Sim, TIDE, type VerbEventView } from "./main";
+import { createPointers } from "./pointers";
+import { createPreview } from "./preview";
 import { createRadial } from "./radial";
 import { createAtmosphere } from "./renderer/atmosphere";
 import { createBeacons } from "./renderer/beacons";
 import { createEffects } from "./renderer/effects";
 import { createIndicators } from "./renderer/indicators";
 import { createNimmer } from "./renderer/nimmer";
+import { floodColour, setTeamContrast } from "./renderer/palette";
 import { cellDirection, createPlanet } from "./renderer/planet";
 import { createPost } from "./renderer/post";
+import { createResolution } from "./renderer/resolution";
 import { BASE_RADIUS, HEIGHT_TO_RADIUS } from "./renderer/scale";
+import { createSunShadow } from "./renderer/shadow";
 import { createSky } from "./renderer/sky";
 import { createVegetation } from "./renderer/vegetation";
 import { createView } from "./renderer/view";
 import { createWater } from "./renderer/water";
+import { onSettings, settings } from "./settings";
+import { type VolumeControl, settingsOpen } from "./settingsPanel";
+import { createTouch } from "./touch";
 import type { Ui, WaveScore } from "./ui";
 import { VERB } from "./verbs";
 import { createWorldEvents } from "./worldEvents";
@@ -70,12 +79,11 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
 
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: false, // FXAA in post instead (§7.3); cheaper on integrated GPUs
+    antialias: false, // The scene is drawn into a target of its own; see `post.ts`.
     powerPreference: "high-performance",
   });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.setSize(innerWidth, innerHeight, false);
-  // ACES tone mapping and subtle bloom (§7.3 tier 1).
+  const resolution = createResolution();
+  // Read by `post.ts`, which does the tone mapping in its last pass.
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -83,13 +91,13 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   const scene = new THREE.Scene();
   // Every shader's shared values live in one place; see `renderer/view.ts` for
   // the three features that broke when they were per-material copies.
-  const view = createView();
+  const view = createView(tier >= 2);
   // One keyboard, read by the hand (raise/lower, materials), the camera (orbit,
   // zoom) and the menu (space, and the modifiers the hub reports). Built before
   // any of them, because all three take it.
   const keys = createKeys();
   const camera = createCamera(canvas, keys);
-  const planet = createPlanet(sim, view, renderer.capabilities.getMaxAnisotropy());
+  const planet = createPlanet(sim, view, Math.min(renderer.capabilities.getMaxAnisotropy(), 8));
   const water = createWater(sim, view);
   const atmosphere = createAtmosphere(view, tier);
   const vegetation = createVegetation(sim, tier, view);
@@ -105,6 +113,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     nimmer.mesh,
   );
 
+  const shadow = tier >= 2 ? createSunShadow(view) : null;
   const post = createPost(renderer, scene, camera.camera, tier);
   const audio = createAudio(LOCAL_PLAYER);
   // The readouts §8 did not allow for, and the reason the deviation was worth
@@ -133,10 +142,34 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     // reaching for it without one should still get louder.
     if (ev.key === "+" || ev.key === "=") audio.setVolume(audio.volume() + 0.1);
     else if (ev.key === "-") audio.setVolume(audio.volume() - 0.1);
-    else if (ev.key === "m" || ev.key === "M") audio.toggleMute();
     else return;
-    hud.banner(audio.muted() ? "Stumm" : `Lautstärke ${Math.round(audio.volume() * 100)}%`);
+    sayVolume();
   });
+  const sayVolume = (): void =>
+    hud.banner(audio.muted() ? "Stumm" : `Lautstärke ${Math.round(audio.volume() * 100)}%`);
+  keys.onPress("mute", () => {
+    audio.toggleMute();
+    sayVolume();
+  });
+  const volume: VolumeControl = {
+    get: () => audio.volume(),
+    set: (v) => audio.setVolume(v),
+  };
+
+  const applyContrast = (): void => {
+    setTeamContrast(settings.contrast);
+    (planet.material.uniforms.uFlood!.value as THREE.Color).setRGB(
+      ...floodColour(settings.contrast),
+    );
+    document.body.classList.toggle("contrast", settings.contrast);
+    document.body.classList.toggle("calm", settings.calm);
+  };
+  applyContrast();
+  onSettings(applyContrast);
+  /** Go and look at a place: a pan, or at once for who asked for less motion. */
+  const lookAt = (dir: THREE.Vector3, ms: number): void => {
+    camera.intro(dir, settings.calm ? 1 : ms);
+  };
 
   // Truthful cast feedback. A push is only a *request*: the sim may refuse
   // it on cost or availability, and the old optimistic confirm played the
@@ -153,6 +186,8 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   // otherwise the opponent builds a lead against someone reading the
   // controls.
   let matchStarted = false;
+  /** Set by `pause`: the loop is stopped and the pause card is up. */
+  let paused = false;
 
   // The refusal the hand can see coming on its own — a held key against an
   // empty or full hand — takes the same "no" as a cast the simulation refused.
@@ -163,9 +198,9 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     // nothing happens".
     const amount = sim.e.dio_hand_amount(LOCAL_PLAYER);
     if (reason) hud.banner(reason);
-    else if (amount === 0) hud.banner("Hand leer: rechts halten, um Erde zu holen");
+    else if (amount === 0) hud.banner("Hand leer: hol zuerst Erde");
     else if (amount >= sim.e.dio_hand_capacity()) {
-      hud.banner("Hand voll: links halten, um aufzuschütten");
+      hud.banner("Hand voll: schütte erst etwas auf");
     }
   };
   const hand = createHand(
@@ -191,19 +226,35 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   // The power menu replaces the gesture recogniser: Space or a middle-*click*
   // (middle-*drag* is the orbit) opens a radial menu at the cursor, and a chosen
   // power casts at the cell that was under the cursor when it opened.
-  const radial = createRadial(canvas, sim, LOCAL_PLAYER, hand, keys, {
-    cast(verb, modifier, target) {
-      sim.push(LOCAL_PLAYER, verb, target.face, target.x, target.y, modifier);
-      trackCast(verb);
+  const radial = createRadial(
+    canvas,
+    sim,
+    LOCAL_PLAYER,
+    hand,
+    keys,
+    {
+      cast(verb, modifier, target) {
+        sim.push(LOCAL_PLAYER, verb, target.face, target.x, target.y, modifier);
+        trackCast(verb);
+      },
+      refuse,
     },
-    refuse,
+    () => matchStarted && !paused && handledOutcome === 0,
+  );
+  const preview = createPreview(sim, LOCAL_PLAYER, hand, keys, camera);
+  scene.add(preview.group);
+  const pointers = createPointers(sim, LOCAL_PLAYER, dirOf, (dir) => {
+    cancelIntro();
+    lookAt(dir, 900);
   });
+  createTouch(canvas, camera, hand, keys);
+  createGamepad(hand, keys, radial);
 
   const applySize = (): void => {
     // Re-read the device pixel ratio every time: dragging a window between a 1x and
     // a 2x display fires `resize` without changing `innerWidth`, and a stale
     // ratio renders the whole frame at the wrong resolution.
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * resolution.scale);
     renderer.setSize(innerWidth, innerHeight, false);
     camera.resize(innerWidth / innerHeight);
     post.resize(innerWidth, innerHeight);
@@ -309,6 +360,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     // its backdrop, its target cell and the hand's suppression.
     effects.reset();
     indicators.reset();
+    pointers.reset();
     beacons.reset();
     nimmer.reset();
     hand.reset();
@@ -338,7 +390,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     audio.sting(outcome === 1 ? "win" : outcome === 2 ? "loss" : "draw");
     // The frozen planet is the epilogue tableau; drift it slowly and let the
     // sting land before the card comes up.
-    camera.drift(0.05);
+    if (!settings.calm) camera.drift(0.05);
     const waves: WaveScore[] = [];
     const waveCount = Math.min(sim.e.dio_wave_count(), 16);
     for (let wave = 0; wave < waveCount; wave++) {
@@ -401,7 +453,6 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
    * not the end card, not a halted game — and not a lockstep match, when there
    * is one, which is why this lives here and not in the loop.
    */
-  let paused = false;
   const resume = (): void => {
     if (!paused) return;
     paused = false;
@@ -421,7 +472,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     loop.stop();
     void audio.suspend();
     hud.setVisible(false);
-    ui.showPause(resume, () => {
+    ui.showPause(volume, resume, () => {
       paused = false;
       restart(false);
       if (!document.hidden) {
@@ -435,8 +486,12 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   // stops the world is a key nobody can press with confidence.
   addEventListener("keydown", (ev) => {
     if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    if (paused && (ev.code === "KeyP" || ev.key === "Escape")) resume();
-    else if (ev.code === "KeyP") pause();
+    if (paused && ev.key === "Escape") resume();
+  });
+  keys.onPress("pause", () => {
+    if (settingsOpen()) return;
+    if (paused) resume();
+    else pause();
   });
 
   /** The middle of a god's settlements, or null once there are none. */
@@ -447,13 +502,15 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     for (const s of own) acc.add(cellDirection(s.face, s.x, s.y, sim.N));
     return acc.normalize();
   }
-  // `H` home, `G` to the opponent: the far side of a globe is a long drag.
-  addEventListener("keydown", (ev) => {
-    if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey || !matchStarted || paused) return;
-    if (ev.code !== "KeyH" && ev.code !== "KeyG") return;
-    const dir = dirOf(ev.code === "KeyH" ? LOCAL_PLAYER : 1 - LOCAL_PLAYER);
-    if (dir) camera.intro(dir, 900);
-  });
+  // Home, and to the opponent: the far side of a globe is a long drag.
+  const visit = (owner: number): void => {
+    if (!matchStarted || paused) return;
+    const dir = dirOf(owner);
+    cancelIntro();
+    if (dir) lookAt(dir, 900);
+  };
+  keys.onPress("home", () => visit(LOCAL_PLAYER));
+  keys.onPress("enemy", () => visit(1 - LOCAL_PLAYER));
 
   /** Last second's rates, read from the console as `diomano.perf`. */
   const perf = { fps: 0, tps: 0, droppedTicks: 0 };
@@ -525,11 +582,15 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
       lastSnatch = tick;
       audio.snatch(drowned);
     }
-    camera.shake(effects.sync(sim, fired.events, world, lost.events, dtMs));
+    const shake = effects.sync(sim, fired.events, world, lost.events, dtMs);
+    camera.shake(settings.calm ? 0 : shake);
     indicators.sync(camera.camera, fired.events, world, dtMs);
     // The same applied-verb list the effects and the sounds read, so a
     // coaching hint retires on what the simulation did.
     hud.sync(fired.events, world, lost.events);
+    const working = matchStarted && handledOutcome === 0 && !radial.open;
+    preview.sync(working, hud.mark());
+    pointers.sync(camera.camera, fired.events, world, working);
     if (radial.open && !menuWasOpen) hud.noteMenuOpened();
     menuWasOpen = radial.open;
     atmosphere.sync(
@@ -545,6 +606,9 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     const outcome = sim.e.dio_outcome();
     if (outcome !== 0 && handledOutcome === 0) onMatchEnd(outcome);
 
+    // Before anything is drawn: resizing a canvas clears it.
+    if (resolution.frame(dtMs)) applySize();
+    shadow?.render(renderer, scene, tick);
     post.render();
   }
 
@@ -554,6 +618,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   // into a diagnosis.
   (window as unknown as { diomano: unknown }).diomano = {
     perf,
+    resolution,
     sim,
     renderer,
     scene,
@@ -571,6 +636,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
     audio,
     keys,
     hand,
+    preview,
     /**
      * Put a cell at the centre of the screen. For `verify-input`, which has to
      * point the hand at water without knowing where the map put any.
@@ -611,7 +677,7 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   // The planet turns idly behind the card from here on; ticking waits for the
   // click that calls `begin`.
   loop.start();
-  camera.drift(0.03);
+  if (!settings.calm) camera.drift(0.03);
 
   return {
     audio,
@@ -636,12 +702,18 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
       const enemyDir = dirOf(1 - LOCAL_PLAYER);
       const homeDir = dirOf(LOCAL_PLAYER);
       if (enemyDir && homeDir) {
+        const yours = `Du bist die Hand des ${settings.contrast ? "goldenen" : "orangen"} Volks`;
+        if (settings.calm) {
+          lookAt(homeDir, 0);
+          hud.banner(yours);
+          return;
+        }
         camera.aimAt(enemyDir, true);
-        hud.banner("Die andere Hand und ihr Volk: blau");
+        hud.banner(`Die andere Hand und ihr Volk: ${settings.contrast ? "dunkelblau" : "blau"}`);
         introTimer = setTimeout(() => {
           introTimer = null;
           camera.intro(homeDir, 4500);
-          hud.banner("Du bist die Hand des orangen Volks");
+          hud.banner(yours);
         }, 2000);
       }
     },

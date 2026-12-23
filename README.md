@@ -69,8 +69,16 @@ two buttons belong to the one verb that is 90% of the game.
 | `B` | brush size: normal → increased → extreme |
 | `+` `=` `-` `M` | louder / quieter / mute |
 | `H` / `G` | look at your people / at the opponent |
-| `P` | pause; `P` or `Esc` resumes |
+| `P` | pause and settings; `P` or `Esc` resumes |
 | `F1` or `?` | show or hide the full control list |
+
+Those are the defaults; the settings card (title and pause) moves them. It also
+holds the picture quality, less motion, and clearer team colours.
+
+**Touch:** one finger turns the planet, two zoom, a tap places the hand, and the
+buttons at the bottom do the work. **Gamepad:** sticks turn and zoom, `RT` / `LT`
+raise and lower, `A` opens the powers, `Y` / `X` visit your people and the
+opponent, Start pauses.
 
 Alt and ctrl are not modifiers: with verbs on letter keys, `Ctrl+R` would be an
 extreme raise *and* a page reload.

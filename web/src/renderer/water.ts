@@ -34,8 +34,10 @@
 import * as THREE from "three";
 import type { Sim } from "../main";
 import { CLOUD_NOISE_GLSL, SKY_GLSL } from "./atmosphere";
+import { NOISE } from "./noise";
 import { WATER_GOD } from "./palette";
 import { BASE_RADIUS } from "./scale";
+import { SHADOW_GLSL } from "./shadow";
 import { SURF_GLSL } from "./surf";
 import type { View } from "./view";
 
@@ -159,21 +161,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   ${CLOUD_NOISE_GLSL}
   ${SKY_GLSL}
   ${SURF_GLSL}
-
-  // Cheap value noise, for the tier-2 ripple normals. Procedural: no textures,
-  // no licensing exposure, near-zero repo weight (§7.5).
-  float hash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-  }
-  float noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-      mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
-      f.y);
-  }
+  ${SHADOW_GLSL}
 
   void main() {
     // The sea ends where the ground comes up through it. The signed depth is
@@ -187,10 +175,21 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 n = normalize(vNormal);
 
     if (uTier > 1.5) {
-      // Two scales: long swell readable from orbit, short chop under the hand.
-      vec2 uv = vec2(vWorld.x + vWorld.z, vWorld.y - vWorld.z);
-      float a = noise(uv * 9.0 + vec2(uTime * 0.10, uTime * 0.06));
-      float b = noise(uv * 42.0 - vec2(uTime * 0.18, uTime * 0.23));
+      // Four scales, each a pair of independent fields read as the two slopes
+      // of the surface: swell that reads from orbit down to the chop under the
+      // hand. The fine ones fade with distance, where a wave is smaller than a
+      // pixel and would only flicker.
+      float near = 1.0 - smoothstep(0.35, 1.5, distance(uCameraPosition, vWorld));
+      vec3 q = vWorld;
+      vec2 tilt = (dioNoise4(q * 15.0 + vec3(uTime * 0.11, 0.0, uTime * 0.07)).xy - 0.5) * 0.16;
+      q = DIO_TURN * q;
+      tilt += (dioNoise4(q * 47.0 - vec3(uTime * 0.21, uTime * 0.16, 0.0)).zw - 0.5) * 0.12;
+      if (near > 0.0) {
+        q = DIO_TURN * q;
+        tilt += (dioNoise4(q * 118.0 + vec3(0.0, uTime * 0.55, uTime * 0.41)).xy - 0.5) * 0.13 * near;
+        q = DIO_TURN * q;
+        tilt += (dioNoise4(q * 270.0 - vec3(uTime * 0.9, 0.0, uTime * 0.8)).zw - 0.5) * 0.11 * near * near;
+      }
       // Reference axis per branch, as the terrain shader does: up parallel to
       // the reference makes the cross product zero and normalize() undefined,
       // and nudging the reference by 0.001 only moved that singularity off the
@@ -198,7 +197,7 @@ const FRAGMENT_SHADER = /* glsl */ `
       vec3 axis = abs(up.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
       vec3 tangent = normalize(cross(up, axis));
       vec3 bitangent = cross(up, tangent);
-      n = normalize(n + (tangent * (a - 0.5) * 0.22 + bitangent * (b - 0.5) * 0.12));
+      n = normalize(n + tangent * tilt.x + bitangent * tilt.y);
     }
 
     // Beer-Lambert: turquoise shelf against a navy open sea. Both ends the
@@ -215,6 +214,8 @@ const FRAGMENT_SHADER = /* glsl */ `
     float shadow = 1.0;
     if (uTier > 1.5) {
       shadow -= dioClouds(up, uCloudTime) * 0.28 * uCloudFade;
+      // And the hills, which reach out over the shallows in front of them.
+      shadow *= mix(0.35, 1.0, dioShadow(vWorld, up));
     }
     day *= shadow;
     vec3 sun = dioSunColour(dot(up, uSunDirection));
@@ -225,9 +226,9 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // Grazing water reflects a little sky, not a mirror. Looking across the
     // close-in horizon used to turn the whole working frame into atmosphere.
-    float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 6.0);
-    vec3 sky = dioAirColour(reflect(-viewDir, n), up, uSunDirection, uWarning) * 0.40;
-    vec3 colour = mix(body, sky, fresnel * 0.12);
+    float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 5.0);
+    vec3 sky = dioAirColour(reflect(-viewDir, n), up, uSunDirection, uWarning) * 0.62;
+    vec3 colour = mix(body, sky, 0.02 + fresnel * 0.30);
 
     if (uTier > 1.5) {
       vec3 h = normalize(uSunDirection + viewDir);
@@ -252,9 +253,15 @@ const FRAGMENT_SHADER = /* glsl */ `
     //
     // The jitter is one noise sample, and it is what stops a breaker from being
     // a perfect iso-line of the depth field, which reads as a contour map.
-    vec2 surfUv = vec2(vWorld.x + vWorld.z, vWorld.y - vWorld.z);
-    float jitter = noise(surfUv * 22.0) * 2.0 - 1.0;
+    float jitter = dioNoise(vWorld * 24.0) * 2.0 - 1.0;
     float surf = dioSurf(depth, uTime, uSurge, jitter);
+    // Foam is bubbles, not paint: up close it breaks into lace.
+    if (surf + foam > 0.01 && uTier > 1.5) {
+      vec4 lace = dioNoise4(vWorld * 190.0 + vec3(uTime * 0.25));
+      float holes = smoothstep(0.25, 0.75, lace.x * 0.6 + lace.y * 0.4 + (surf + foam) * 0.35);
+      surf *= mix(0.55, 1.15, holes);
+      foam *= mix(0.55, 1.15, holes);
+    }
     // Foam is white and slightly blue-lifted, and it sits on top of whatever the
     // water was doing rather than replacing it.
     colour = mix(colour, vec3(0.92, 0.96, 0.98), max(foam, surf * 0.62));
@@ -280,7 +287,9 @@ const FRAGMENT_SHADER = /* glsl */ `
     // surf, and a hard-edged sheet of 92% alpha at the beach would read as
     // glass laid on the sand.
     float edge = smoothstep(0.0, 16.0, depth);
-    float alpha = clamp(0.92 + depth * 0.004, 0.92, 0.995) * edge;
+    // Clear over the shelf, so the sand shows through and the sea has a
+    // bottom; shut by the time the terrain shader stops drawing one.
+    float alpha = mix(0.80, 0.995, smoothstep(8.0, 100.0, depth)) * edge;
     // Foam is the exception: a breaker is opaque white whatever the depth under
     // it, and it is what the eye reads the waterline from.
     alpha = max(alpha, surf * 0.85);
@@ -292,6 +301,7 @@ export function createWater(sim: Sim, view: View): Water {
   const group = new THREE.Group();
 
   const material = new THREE.ShaderMaterial({
+    defines: { ...view.defines },
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
     transparent: true,
@@ -303,6 +313,10 @@ export function createWater(sim: Sim, view: View): Water {
       uTime: view.time,
       uWarning: view.warning,
       uSurge: view.surge,
+      uNoise: NOISE,
+      uShadowMap: view.shadowMap,
+      uShadowMatrix: view.shadowMatrix,
+      uShadowTexel: view.shadowTexel,
       uCloudTime: view.cloudTime,
       uCloudFade: view.cloudFade,
       uTier: { value: 2 },

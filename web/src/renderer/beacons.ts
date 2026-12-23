@@ -80,7 +80,7 @@ export function createBeacons(sim: Sim): Beacons {
     ring.renderOrder = 5;
     beam.add(ring);
     group.add(beam);
-    return beam;
+    return { beam, ring };
   });
 
   const reset = (): void => {
@@ -97,10 +97,13 @@ export function createBeacons(sim: Sim): Beacons {
     group,
     reset,
     sync(): void {
-      beams.forEach((beam, owner) => {
+      beams.forEach(({ beam, ring }, owner) => {
         const home = homes[owner];
         beam.visible = home !== undefined;
         if (!home) return;
+        const colour = beam.material.uniforms.uColour!.value as THREE.Color;
+        colour.setRGB(...teamColour(SETTLEMENT_TEAM, owner));
+        ring.material.color.copy(colour);
         const dir = cellDirection(home.face, home.x, home.y, sim.N);
         const ground = sim.height[sim.idx(home.face, home.x, home.y)] ?? 0;
         beam.position.copy(dir).multiplyScalar(BASE_RADIUS + ground * HEIGHT_TO_RADIUS);

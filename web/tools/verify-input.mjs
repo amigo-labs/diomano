@@ -154,7 +154,8 @@ async function main() {
     );
 
     const CENTRE = { x: 400, y: 330 };
-    await page.mouse.click(CENTRE.x, CENTRE.y);
+    await page.click("#title-hint");
+    await page.mouse.move(CENTRE.x, CENTRE.y);
 
     const read = (fn, arg) => page.evaluate(fn, arg);
     const tick = () => read(() => window.diomano.sim.e.dio_tick_count());

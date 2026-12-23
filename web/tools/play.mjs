@@ -276,7 +276,7 @@ async function main() {
     // --- the first hint, and doing what it says ------------------------------
     const firstHint = await becomes(
       () =>
-        document.querySelector(".hud-hint.shown")?.textContent?.startsWith("Dein Volk braucht") ??
+        document.querySelector(".hud-hint.shown p")?.textContent?.startsWith("Dein Volk braucht") ??
         false,
       null,
       30_000,
@@ -336,7 +336,7 @@ async function main() {
       "a sculpt retires the first hint",
       await becomes(
         () =>
-          !(document.querySelector(".hud-hint")?.textContent ?? "").startsWith(
+          !(document.querySelector(".hud-hint p")?.textContent ?? "").startsWith(
             "Dein Volk braucht",
           ) || !document.querySelector(".hud-hint.shown"),
         null,
@@ -365,7 +365,7 @@ async function main() {
       "the wave hint names the flood line",
       await becomes(
         () =>
-          document.querySelector(".hud-hint.shown")?.textContent?.startsWith("Die Welle kommt") ??
+          document.querySelector(".hud-hint.shown p")?.textContent?.startsWith("Die Welle kommt") ??
           false,
         null,
       ),

@@ -90,6 +90,18 @@ export interface View {
    * rather than in one material.
    */
   readonly surge: { value: number };
+  /**
+   * The sun's shadow map, written by `shadow.ts` and read through `SHADOW_GLSL`.
+   * `shadowTexel` is the world size of one texel.
+   *
+   * `defines` goes on every material that includes `SHADOW_GLSL`. Without a map
+   * (tier 1) the lookup is compiled out: a shadow sampler with nothing bound is
+   * not "lit", it is an invalid draw call, and the object is simply missing.
+   */
+  readonly defines: Readonly<Record<string, string>>;
+  readonly shadowMap: { value: THREE.DepthTexture | null };
+  readonly shadowMatrix: { value: THREE.Matrix4 };
+  readonly shadowTexel: { value: number };
   sync(camera: THREE.Camera, tick: number, dtMs: number): void;
 }
 
@@ -102,12 +114,16 @@ export interface View {
  * day all round (`sky.ts`), so the sun keeps the viewer's side lit. It follows
  * with a lag, so turning the planet still sweeps light and shade across the
  * hills — which is what the circling sun was for.
+ *
+ * About sixty degrees off the line of sight: low enough that a hill has a dark
+ * side and a hut a shadow to stand on (`shadow.ts`), high enough that the far
+ * limb is still day.
  */
-const SUN_IN_CAMERA = new THREE.Vector3(-0.62, 0.7, 0.72).normalize();
+const SUN_IN_CAMERA = new THREE.Vector3(-0.72, 0.7, 0.56).normalize();
 /** Seconds the sun takes to close most of the gap to where it should stand. */
 const SUN_LAG = 2.2;
 
-export function createView(): View {
+export function createView(shadows: boolean): View {
   const cameraPosition = { value: new THREE.Vector3(0, 0, 3) };
   const sunDirection = { value: new THREE.Vector3(0.6, 0.5, 0.6).normalize() };
   const cloudTime = { value: 0 };
@@ -116,6 +132,9 @@ export function createView(): View {
   const cloudFade = { value: 1 };
   const warning = { value: 0 };
   const surge = { value: 0 };
+  const shadowMap: View["shadowMap"] = { value: null };
+  const shadowMatrix = { value: new THREE.Matrix4() };
+  const shadowTexel = { value: 0 };
   const sunTarget = new THREE.Vector3();
   let sunPlaced = false;
 
@@ -128,6 +147,10 @@ export function createView(): View {
     cloudFade,
     warning,
     surge,
+    shadowMap,
+    shadowMatrix,
+    shadowTexel,
+    defines: shadows ? { DIO_SHADOWS: "" } : {},
     sync(camera: THREE.Camera, tick: number, dtMs: number): void {
       // `matrixWorld` rather than `position`, so this stays correct if the
       // camera is ever parented to something.

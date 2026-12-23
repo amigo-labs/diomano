@@ -22,8 +22,7 @@
  * So: a small permanent panel, and a transient banner for the tide's own phase
  * changes. The deviation is deliberate and recorded in PLAN.md. What §8 was
  * protecting — a screen that is mostly planet, and verbs you feel rather than
- * read — is untouched: nothing here is interactive, nothing here is a resource
- * bar to manage, and the panel is four lines in a corner.
+ * read — is untouched: the panel is a few lines in a corner.
  *
  * # Who is winning, said the way the match decides it
  *
@@ -45,24 +44,34 @@
  * markers was withdrawn because it could not be shown to paint over the WebGL
  * canvas reliably, and the pips are drawn in the scene instead.
  *
+ * # The guided opening
+ *
+ * One task at a time on a slip under the panel, at the edge and not across the
+ * ground being worked: what to do, what it is for, and how far along it is. A
+ * task leaves the moment the simulation shows it done. The first one also marks
+ * a cell (`mark`, drawn by `preview.ts`), because "an deiner Küste" is an answer
+ * only to somebody who can already tell which coast is theirs. It runs until it
+ * has been played through or skipped once; the settings bring it back.
+ *
  * # The controls card
  *
- * The title card lists the bindings once, thirty seconds before the player
- * needs any of them. `F1` (or `?`) puts the same table back on screen during
- * the match and takes it away again, and the choice is remembered. It is off by
- * default, so nothing about the resting screen changes: this is a reference
- * card the player asks for, not a fourth readout. Both it and the title card
- * render the one `CONTROLS` table in `verbs.ts` — they used to keep separate
- * copies, and the copies drifted.
+ * `F1` (or `?`) puts the key list on screen during the match and takes it away
+ * again, and the choice is remembered. It is off by default: a reference card
+ * the player asks for. Its rows come from `bindings.ts`, so they name the keys
+ * as the player has set them.
  *
- * Plain DOM over the canvas, system fonts, no assets, `pointer-events: none`
- * throughout, like the rest of the shell. Player-facing strings are German
- * (Phase 9); code and comments stay English.
+ * Plain DOM over the canvas, system fonts, no assets, and nothing here takes a
+ * pointer event but the button that skips the lesson. Player-facing strings are
+ * German (Phase 9); code and comments stay English.
  */
 
+import { PAD_CONTROLS, TOUCH_CONTROLS, controls, keyName } from "./bindings";
+import type { Target } from "./hand";
+import { inputMode } from "./inputMode";
 import type { Sim, VerbEventView } from "./main";
+import { setSetting, settings } from "./settings";
 import { KEY, remember, rememberedFlag } from "./storage";
-import { CONTROLS, VERB } from "./verbs";
+import { VERB } from "./verbs";
 import type { WorldEvent } from "./worldEvents";
 
 /**
@@ -88,6 +97,10 @@ const TERRITORY_EVERY = 10;
 const HINT_DELAY_MS = 6000;
 const HINT_GAP_MS = 1500;
 const HINT_LAST_MS = 12000;
+/** Raises that count as having understood raising: a tap moves ground nobody sees move. */
+const LESSON_RAISES = 6;
+/** `dio_next_peak_level` once no wave is left: i32::MIN. */
+const NO_PEAK = -2147483648;
 
 /** Fewest ms between two "a settlement of yours fell" banners. */
 const FELL_BANNER_GAP_MS = 30000;
@@ -129,19 +142,22 @@ export interface Hud {
   noteMenuOpened(): void;
   /** Hide everything while an overlay owns the screen. */
   setVisible(on: boolean): void;
+  /** The cell the current task is about, for a marker on the ground. */
+  mark(): Target | null;
   /** Re-arm the coaching hints, for a restart. */
   reset(): void;
 }
 
 /**
  * Something a new player has to be told once, and whether the event that
- * proves they no longer need telling has happened. The title card lists the
- * controls; a card read thirty seconds ago is not the same as a prompt at the
- * moment of doubt.
+ * proves they no longer need telling has happened.
  */
 interface Hint {
-  text: string;
+  /** Made when shown: the words follow the keys and the device in use. */
+  text(): string;
   done: boolean;
+  /** 0 to 1, for a task that has a measure. */
+  progress?(): number;
 }
 
 export function createHud(sim: Sim, player: number, options: HudOptions = {}): Hud {
@@ -150,35 +166,44 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   // A static template — no interpolation reaches this, and the values below are
   // written with `textContent`.
   root.innerHTML = `
-    <div class="hud-panel">
+    <div class="hud-side">
+    <div class="hud-panel" data-block>
       <div class="hud-tide">Welle 1</div>
+      <div class="hud-wavebar"><i></i></div>
       <div class="hud-waves"></div>
       <div class="hud-doom"></div>
       <div class="hud-caption">Land, das die Welle übersteht</div>
       <div class="hud-land"><span class="mine">Du <b>0</b></span><span class="theirs">Gegner <b>0</b></span></div>
       <div class="hud-bar"><i></i></div>
       <div class="hud-verdict"></div>
+      <div class="hud-flood"><i></i>geht mit der Welle unter</div>
       <div class="hud-hand"><span>Erde in der Hand</span><div class="hud-hand-bar"><i></i></div></div>
       <div class="hud-mana"><b>0</b> Mana</div>
     </div>
-    <div class="hud-banner"></div>
-    <div class="hud-hint"></div>
+    <div class="hud-hint" data-block>
+      <p></p>
+      <div class="hud-hint-bar"><i></i></div>
+      <footer><span></span><button type="button" tabindex="-1">Überspringen</button></footer>
+    </div>
+    </div>
+    <div class="hud-banner" role="status"></div>
     <div class="hud-controls">
       <table></table>
       <p class="hud-controls-close">F1 schließt diese Übersicht</p>
     </div>`;
   document.body.append(root);
 
-  // Built from `CONTROLS` rather than written into the template above, so the
-  // table has exactly one source and adding a key needs one edit.
-  const controlsTable = root.querySelector<HTMLTableElement>(".hud-controls table");
-  if (controlsTable) {
-    for (const [key, verb] of CONTROLS) {
+  const controlsTable = root.querySelector<HTMLTableElement>(".hud-controls table")!;
+  const fillControls = (): void => {
+    const mode = inputMode();
+    const rows = mode === "touch" ? TOUCH_CONTROLS : mode === "pad" ? PAD_CONTROLS : controls();
+    controlsTable.replaceChildren();
+    for (const [key, verb] of rows) {
       const row = controlsTable.insertRow();
       row.insertCell().textContent = key;
       row.insertCell().textContent = verb;
     }
-  }
+  };
 
   const manaValue = root.querySelector<HTMLElement>(".hud-mana b")!;
   const tideLine = root.querySelector<HTMLElement>(".hud-tide")!;
@@ -194,18 +219,19 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   const landMineRow = root.querySelector<HTMLElement>(".hud-land .mine")!;
   const bannerEl = root.querySelector<HTMLElement>(".hud-banner")!;
   const hintEl = root.querySelector<HTMLElement>(".hud-hint")!;
+  const hintText = hintEl.querySelector<HTMLElement>("p")!;
+  const hintBar = hintEl.querySelector<HTMLElement>(".hud-hint-bar")!;
+  const hintFill = hintEl.querySelector<HTMLElement>(".hud-hint-bar i")!;
+  const hintStep = hintEl.querySelector<HTMLElement>("footer span")!;
+  const waveBar = root.querySelector<HTMLElement>(".hud-wavebar")!;
+  const waveFill = root.querySelector<HTMLElement>(".hud-wavebar i")!;
+  const floodLine = root.querySelector<HTMLElement>(".hud-flood")!;
   const controlsEl = root.querySelector<HTMLElement>(".hud-controls")!;
 
   let controlsShown = rememberedFlag(KEY.controls, false);
   const applyControls = (): void => {
+    if (controlsShown) fillControls();
     controlsEl.classList.toggle("shown", controlsShown);
-    // The card *is* the whole control list, so a coaching line naming one
-    // binding has nothing left to teach while it is open — and the two of them
-    // sit in the same corner of the frame: the hint is centred with a 30em
-    // width and the card is bottom-right, so the longer hints overlapped the
-    // card's own "F1 schließt diese Übersicht" line.
-    if (controlsShown) hintEl.classList.remove("shown");
-    else hintEl.classList.toggle("shown", shownHint !== null);
   };
 
   // Last written values, so a frame that changed nothing touches no DOM. Sixty
@@ -222,6 +248,12 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   let raises = 0;
   let shownHint: Hint | null = null;
   let shownDoom = -1;
+  let shownWaveFill = -1;
+  let shownProgress = -1;
+  let shownMode = inputMode();
+  /** Ticks the wait for the current wave began with, and what was left last frame. */
+  let waveSpan = 1;
+  let waveLeft = 0;
   applyControls();
 
   let bannerUntil = 0;
@@ -238,27 +270,55 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   /** Mana washed ashore that no banner has said yet. */
   let gift = 0;
 
+  /** The words for whatever the player is holding. */
+  const say = (mouse: string, touch: string, pad: string): string => {
+    const mode = inputMode();
+    return mode === "touch" ? touch : mode === "pad" ? pad : mouse;
+  };
   // The lesson, one step at a time. Each waits for the one before it and says
   // what to do *and what it is for*: the old hints named buttons, and people
   // who followed them still could not say what the game was about.
   const raiseHint: Hint = {
-    text: "Dein Volk braucht trockenes Land. Halte an deiner Küste die linke Maustaste: So wächst Land aus dem Meer.",
+    text: () =>
+      `Dein Volk braucht trockenes Land. ${say(
+        "Halte am hellen Ring die linke Maustaste",
+        "Tipp auf den hellen Ring und halte „Aufschütten“",
+        "Dreh den hellen Ring in die Mitte und halte RT",
+      )}: So wächst Land aus dem Meer.`,
     done: false,
+    progress: () => raises / LESSON_RAISES,
   };
   const digHint: Hint = {
-    text: "Aufschütten kostet Erde aus deiner Hand. Halte die rechte Maustaste auf anderem Land, um neue zu holen.",
+    text: () =>
+      `Das kostet Erde aus deiner Hand. ${say(
+        "Halte die rechte Maustaste auf anderem Land",
+        "Tipp auf anderes Land und halte „Erde holen“",
+        "Halte LT über anderem Land",
+      )}, um neue zu holen.`,
     done: false,
   };
   const leadHint: Hint = {
-    text: "Oben links steht, wie viel Land die nächste Welle übersteht. Bau, bis deine Zahl größer ist als die des Gegners.",
+    text: () =>
+      "Oben steht, wie viel Land die nächste Welle übersteht. Bau, bis deine Zahl größer ist als die des Gegners.",
     done: false,
+    progress: () => mine / (theirs + 1),
   };
   const menuHint: Hint = {
-    text: "Mana sammelt sich von selbst. Leertaste über einem Dorf des Gegners, dann Beben: Es verfällt.",
+    text: () =>
+      `Mana sammelt sich von selbst. ${say(
+        `${keyName("enemy")} bringt dich zum Gegner. Zeig auf ein Dorf und drück ${keyName("menu")}`,
+        "Der Pfeil am Rand bringt dich zum Gegner. Tipp auf ein Dorf und dann auf „Kräfte“",
+        "X bringt dich zum Gegner. Nimm ein Dorf in die Mitte und drück A",
+      )}: Ein Beben lässt es verfallen.`,
     done: false,
   };
   const helpHint: Hint = {
-    text: "H bringt dich zu deinem Volk, G zum Gegner. F1 zeigt alle Tasten.",
+    text: () =>
+      say(
+        `Die Pfeile am Rand bringen dich zu deinem Volk (${keyName("home")}) und zum Gegner (${keyName("enemy")}). F1 zeigt alle Tasten.`,
+        "Die Pfeile am Rand bringen dich zu deinem Volk und zum Gegner.",
+        "Y bringt dich zu deinem Volk, X zum Gegner. Start macht Pause.",
+      ),
     done: false,
   };
   const sequence: readonly Hint[] = [raiseHint, digHint, leadHint, menuHint, helpHint];
@@ -267,7 +327,12 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
   let step = 0;
   /** Not timed: the ebb has bared the reef, and the army can cross. */
   const reefHint: Hint = {
-    text: "Ebbe! Das Riff zum Gegner liegt frei. Leertaste über seinem Dorf, dann Magnet: Dein Volk zieht los. Wer im Wasser landet, gehört den Nimmern.",
+    text: () =>
+      `Ebbe! Das Riff zum Gegner liegt frei. ${say(
+        `Zeig auf sein Dorf, ${keyName("menu")}`,
+        "Tipp auf sein Dorf, „Kräfte“",
+        "Nimm sein Dorf in die Mitte, A",
+      )}, dann Magnet: Dein Volk zieht los. Wer im Wasser landet, gehört den Nimmern.`,
     done: false,
   };
   let reefWasOpen = false;
@@ -280,11 +345,59 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
    * outlived it on a fast one.
    */
   const waveHint: Hint = {
-    text: "Die Welle kommt, und mit ihr die Nimmer. Rot schraffiertes Land geht unter, und wer am Ufer steht, den holen sie. Mach die Küste höher!",
+    text: () =>
+      `Die Welle kommt, und mit ihr die Nimmer. ${settings.contrast ? "Violett" : "Rot"} schraffiertes Land geht unter, und wer am Ufer steht, den holen sie. Mach die Küste höher!`,
     done: false,
   };
   /** Whether the first telegraph has begun, so `waveHint` is due. */
   let waveHintArmed = false;
+  /** Whether this match is coached. Decided as it begins, so its last hints still come. */
+  let coached = !settings.lessonDone;
+  hintEl.querySelector("button")?.addEventListener("pointerdown", (ev) => {
+    ev.stopPropagation();
+    ev.preventDefault();
+    coached = false;
+    setSetting("lessonDone", true);
+  });
+
+  let marked: Target | null = null;
+  let markedAt = -1;
+  /**
+   * Where the first task is best done: the shallowest sea near the player's own
+   * villages that the other god does not hold. It stays put until that cell stands above
+   * the wave, and then moves on to the next.
+   */
+  const findMark = (): Target | null => {
+    const tick = sim.e.dio_tick_count();
+    if (markedAt >= 0 && tick - markedAt < 30) return marked;
+    markedAt = tick;
+    const sea = sim.e.dio_sea_level();
+    const peak = sim.e.dio_next_peak_level();
+    const safe = peak === NO_PEAK ? sea : Math.max(peak, sea);
+    if (marked && (sim.height[sim.idx(marked.face, marked.x, marked.y)] ?? 0) <= safe)
+      return marked;
+    marked = null;
+    const homes = sim.settlements().filter((s) => s.owner === player);
+    let best = Number.POSITIVE_INFINITY;
+    for (const s of homes) {
+      const home = { face: s.face, x: s.x, y: s.y };
+      for (let y = Math.max(home.y - 9, 1); y <= Math.min(home.y + 9, sim.N - 2); y++) {
+        for (let x = Math.max(home.x - 9, 1); x <= Math.min(home.x + 9, sim.N - 2); x++) {
+          const c = sim.idx(home.face, x, y);
+          const h = sim.height[c] ?? 0;
+          const held = sim.influence[c] ?? 0;
+          if (h > sea || (player === 0 ? held < 0 : held > 0)) continue;
+          const cost = sea - h + 6 * Math.hypot(x - home.x, y - home.y);
+          if (cost < best) {
+            best = cost;
+            marked = { face: home.face, x, y };
+          }
+        }
+      }
+    }
+    return marked;
+  };
+
   /** When the hud first became visible, which is when the match actually began. */
   let armedAt = 0;
 
@@ -427,6 +540,19 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
         tideLine.classList.toggle("warning", phase === PHASE_TELEGRAPH || phase === PHASE_IMPACT);
       }
       renderTally(phase, waves);
+      // How far along the wait is. The span is whatever the wait began with, so
+      // it needs no table of phase lengths and survives a wave summoned early.
+      const ticksLeft = phase === PHASE_DONE || lastDone ? 0 : sim.e.dio_ticks_to_impact();
+      if (ticksLeft > waveLeft) waveSpan = ticksLeft;
+      waveLeft = ticksLeft;
+      const fill = Math.round((1 - ticksLeft / Math.max(waveSpan, 1)) * 200) / 2;
+      if (fill !== shownWaveFill) {
+        shownWaveFill = fill;
+        waveFill.style.width = `${fill}%`;
+      }
+      const warned = phase === PHASE_TELEGRAPH || phase === PHASE_IMPACT;
+      waveBar.classList.toggle("warning", warned);
+      floodLine.classList.toggle("gone", phase === PHASE_DONE || lastDone);
 
       // The tide's phase changes, announced. §8 forbids a countdown and this is
       // not one: it says what just happened, once, and fades.
@@ -544,7 +670,7 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       for (const ev of events) {
         if (ev.player !== player) continue;
         // A few steps, not one: a tap moves ground nobody sees move.
-        if (ev.verb === VERB.RAISE && ++raises >= 6) raiseHint.done = true;
+        if (ev.verb === VERB.RAISE && ++raises >= LESSON_RAISES) raiseHint.done = true;
         else if (ev.verb === VERB.LOWER) digHint.done = true;
         else if (ev.verb === VERB.MAGNET) reefHint.done = true;
       }
@@ -562,17 +688,37 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       // The last line has nothing to wait for, so it leaves by itself.
       if (sequence[step] === helpHint && now > stepAt + HINT_LAST_MS) helpHint.done = true;
       let due: Hint | null = null;
-      if (armedAt > 0 && now - armedAt > HINT_DELAY_MS) {
+      if (step >= sequence.length && coached) setSetting("lessonDone", true);
+      if (coached && armedAt > 0 && now - armedAt > (settings.calm ? 0 : HINT_DELAY_MS)) {
         if (waveHintArmed && !waveHint.done) due = waveHint;
         else if (reefOpen && !reefHint.done) due = reefHint;
         else if (now >= stepAt) due = sequence[step] ?? null;
       }
-      if (due !== shownHint) {
+      if (due !== shownHint || inputMode() !== shownMode) {
+        if (inputMode() !== shownMode) {
+          shownMode = inputMode();
+          applyControls();
+        }
         shownHint = due;
-        hintEl.textContent = due?.text ?? "";
-        hintEl.classList.toggle("shown", due !== null && !controlsShown);
+        // The old words stay while the slip fades out.
+        if (due) {
+          hintText.textContent = due.text();
+          const at = sequence.indexOf(due);
+          hintStep.textContent = at < 0 ? "Achtung" : `Aufgabe ${at + 1} von ${sequence.length}`;
+          hintBar.hidden = !due.progress;
+        }
+        hintEl.classList.toggle("shown", due !== null);
+      }
+      if (due?.progress) {
+        const pct = Math.round(Math.min(Math.max(due.progress(), 0), 1) * 100);
+        if (pct !== shownProgress) {
+          shownProgress = pct;
+          hintFill.style.width = `${pct}%`;
+        }
       }
     },
+
+    mark: () => (shownHint === raiseHint ? findMark() : null),
 
     banner: (text: string) => showBanner(text),
 
@@ -587,6 +733,11 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
 
     setVisible(on: boolean): void {
       root.classList.toggle("hud-hidden", !on);
+      // The touch buttons and the signposts are up exactly when this is.
+      document.body.classList.toggle("playing", on);
+      // A key may have been moved while the pause card was up.
+      if (on) applyControls();
+      if (on && shownHint) hintText.textContent = shownHint.text();
       if (on && armedAt === 0) armedAt = performance.now();
     },
 
@@ -603,7 +754,12 @@ export function createHud(sim: Sim, player: number, options: HudOptions = {}): H
       theirs = 0;
       shownHint = null;
       hintEl.classList.remove("shown");
-      hintEl.textContent = "";
+      coached = !settings.lessonDone;
+      marked = null;
+      markedAt = -1;
+      waveSpan = 1;
+      waveLeft = 0;
+      shownWaveFill = -1;
       shownMana = -1;
       shownTide = "";
       shownTally = "";

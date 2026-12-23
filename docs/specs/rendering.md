@@ -508,14 +508,49 @@ a bright band lying across the near sea. The feather now stops at the limb.
 
 ## Post chain order
 
-`RenderPass → Bloom → OutputPass → FXAA`. FXAA thresholds on luma and needs sRGB
-input; three's own `OutputPass` documents the requirement. It used to run *before*
-`OutputPass`, evaluating linear-light data, which under-detects edges in shadow
-and over-smooths highlights — on exactly the aliasing-instanced-trees content
-§7.3 makes FXAA non-optional for. Two sizing bugs went with it:
-`bloom.setSize(w, h)` undid the composer's DPR-aware sizing (half-res bloom on a
-2x display), and the bootstrap call passed drawing-buffer pixels into a function
-whose other caller passes CSS pixels, counting DPR twice.
+`scene (half float, MSAA ×4 at tier 2) → bloom (four levels from a quarter of the
+size) → grade → FXAA (tier 1 only)`, all of it in `post.ts` and none of it
+`EffectComposer`. The composer copied full-size half-float buffers between passes
+that each did a line of work; here the grade is one pass: bloom, vignette, ACES,
+saturation, sRGB, dither. FXAA thresholds on luma and needs sRGB input, so it stays
+last.
+
+Tier 2 is antialiased by the hardware, which touches silhouettes and leaves the
+ground's grain alone. That is what SMAA was brought in for, at three passes.
+
+`resolution.ts` steps the drawing buffer down (1, 0.85, 0.7, 0.58) when frames keep
+arriving late, and tries the step up again after a pause that doubles each time it
+fails.
+
+## What a fragment costs
+
+The picture is bound by fragments, and most of a fragment used to be arithmetic
+noise: eight hashes and a trilinear blend per octave, dozens of octaves a pixel.
+`noise.ts` holds one 64³ RGBA8 volume texture instead, four independent fields a
+fetch, filtered by the hardware. Everything else that was added was paid for with
+that. Rules that came out of measuring:
+
+- **Turn octaves against each other** (`DIO_TURN`). The volume's lattice is
+  axis-aligned, and octaves that agree on the axes show it as squares.
+- **Do not fetch what is not seen.** The masks (beach, grass, rock, snow) are
+  decided first; a surface map is sampled only where it has a share, a triplanar
+  projection only where its weight counts. The branch has to be the same for all
+  four pixels of a quad (`dioAny`), or implicit derivatives break at its edge;
+  `textureGrad` avoids that and took twice as long.
+- **The deep sea floor returns early**: the water over it is opaque.
+
+Measured in the software renderer (SwiftShader, median ms a frame, seed `5eed`,
+tick 2700, before → after this step):
+
+| view | tier 1, 640×400 | tier 2, 480×300 |
+| --- | --- | --- |
+| land | 698 → 418 | 649 → 506 |
+| coast | 846 → 261 | 762 → 446 |
+| orbit | 453 → 218 | 421 → 389 |
+| enemy village | 807 → 298 | 754 → 433 |
+
+That compares shader work with shader work. It is not a frame rate, and says nothing
+certain about a GPU, where memory traffic (MSAA, the shadow map) weighs differently.
 
 ## Effect tiers
 
@@ -544,19 +579,17 @@ whose other caller passes CSS pixels, counting DPR twice.
   ground stayed unreadable. The horizon still blends into the sky ring.
 - FXAA. Not optional: instanced trees on a sphere alias badly, and MSAA would
   cost more on integrated graphics for a worse result on exactly that content.
-  Tier 2 swaps it for SMAA (below).
+  Tier 2 has the hardware's MSAA instead (*Post chain order*).
 - Rim light on walkers. Functional: tiny figures must separate from any terrain.
-- ACES tone mapping (via `OutputPass`) and subtle bloom.
+- ACES tone mapping and subtle bloom, in `post.ts`.
 
-**Tier 2 — medium.** Implemented, except the shadow map.
+**Tier 2 — medium.** Implemented.
 
 - Instanced vegetation, density from the `vegetation` field. ✅
 - Water ripple: two procedural normal fields scrolling at different speeds and
   directions. ✅
 - Sun glitter: high-exponent specular on the ocean. ✅
-- SMAA instead of FXAA. ✅ — FXAA softens every high-contrast texel it mistakes
-  for an edge, so the ground's grain was paying for the trees' silhouettes.
-  Three passes where FXAA is one, which is why tier 1 keeps FXAA.
+- MSAA instead of FXAA. ✅ See *Post chain order*.
 - Ground that is sharp up close. ✅ The close view read as blur, and it was not
   the texture resolution (512² tiles every two cells plus a 7x layer is over
   250 texels per cell against ~70 pixels): it was smooth value noise. The
@@ -594,17 +627,18 @@ whose other caller passes CSS pixels, counting DPR twice.
   and on objects as well as on the ground, objects go dark behind the planet
   (three's directional light knows nothing of the sphere), clouds shade
   themselves with one extra noise sample towards the sun, and the sea carries
-  a wide glitter lobe under the sun's glint. No shadow map; that is still
-  deferred below.
+  a wide glitter lobe under the sun's glint.
 - Cloud shell with ground shadows. ✅ — the terrain shader samples the *same*
   noise function the cloud shell draws with, exported once as
   `CLOUD_NOISE_GLSL`. Two copies would drift, and the symptom would be shadows
   that do not line up with the clouds casting them: subtle enough to read as a
   lighting bug rather than a copy-paste one.
-- Single sun shadow map. ❌ not implemented. The cloud shadows cover the large-
-  scale case and terrain self-shadowing is the part that needs a shadow map;
-  on the §7.6 reference floor that is the item most likely not to fit, so it is
-  the right one to leave until it can be measured there.
+- Single sun shadow map. ✅ `shadow.ts`: 2048², orthographic, fitted to the cap
+  of the planet that is in view, compared by the hardware (PCF). Terrain,
+  buildings, people, trees and boulders cast; ground, sea and all of them
+  receive. It is redrawn only when the tick, the eye or the sun has moved.
+  Tier 1 compiles it out (`DIO_SHADOWS`), sampler included: a shadow sampler
+  without a depth texture bound makes the whole draw call invalid.
 
 **Tier 3 — high.** Out of scope for this run, as instructed.
 
@@ -670,7 +704,7 @@ they have what booleans give: crenels cut out of a parapet, a door under a
 round arch, a batter under a keep, and since step 35 the look of the concept
 board: plaster between dark timbers, lit round windows, roofs in lapped courses
 of tile. Their vertex colours carry baked ambient
-occlusion, the only shadowing these objects have. The kit also brings three
+occlusion, which the shadow map does not replace. The kit also brings three
 boulders (44–62 Δ, `models/*.hull`), scattered by the flora pass: on 7% of
 sampled bare-rock cells, and on 30% of cells that stand `SCREE_RELIEF` above
 their lowest neighbour (measured above the waterline), whatever their
@@ -863,9 +897,11 @@ What the story in `world.md` asked for, and what it replaced:
 - **The Nimmer** (`nimmer.ts`): 500 / 1400 / 2000 by tier, one draw call, all
   movement in the vertex shader. A blunt head that is mostly mouth, brows over
   slit eyes, needle teeth, clawed arms and a thorned back; tier 1 has the same
-  animal with fewer sides, teeth and claws. 390 Δ each at tier 2, 0.8 M for the swarm. They live only in water deep enough to kill,
-  within three cells of land and thickest at the shore, leap higher as the wave
-  comes, and gather where somebody has gone under. Not simulated.
+  animal with fewer sides, teeth and claws. 390 Δ each at tier 2, 0.8 M for the swarm. They live only in water deep enough to cover
+  them (`COVER`), within three cells of land and thickest at the shore, and gather
+  where somebody has gone under. The surface is their ceiling: they rise towards it
+  and are held under it in the vertex shader, drawn dimmed by the water above. Not
+  simulated.
 - **Colours**: the two teams were pushed apart from the ground (a redder orange,
   a deeper blue) because daylight washed the old orange to yellow; soil is grass
   whether or not it is fertile, and how green it is says how fertile.
@@ -875,6 +911,40 @@ What the story in `world.md` asked for, and what it replaced:
   building is, and they stuck out of its roof. And they look where they walk
   (`stand`): the shared placement turned each about the normal from a zero that
   differs across the sphere, which nobody saw until they had faces.
+
+## Ground that differs by kind (2026-12)
+
+One isotropic grain under every colour made the whole planet one porridge in five
+tints. Each material now has its own height field in `planet.ts`, combined by its
+share of what is seen (`dioRelief`), and lights through finite differences:
+
+- **Grass** is combed: blades lie with the wind, with flowers in drifts.
+- **Sand** is rippled across the wind, with shells. It lies only where the ground is
+  flat enough to hold it: from 10 degrees it gives way, and from 18 the shore is
+  rock (`CRAG_FROM`, `CRAG_FULL`), above and below the waterline. Palms keep to the
+  same rule.
+- **Rock** is broken into angular blocks along three sets of joints
+  (`dioBlocks`), each block at its own height and tilt, with lichen. Blocks show
+  only where rock has clearly won (`outcrop`); in a mixture, joints run through
+  turf and read as cracks in the picture.
+- **Snow** is smooth, in long drifts, and ends in a ragged line.
+- **Soil** is clods; **swamp** has pools that shine.
+
+Folded or stepped noise was tried for rock first. It only draws round lines, and
+looked like worms.
+
+## Woods, not dots (2026-12)
+
+One plant per qualifying cell at even odds is a scatter, and nature does not
+scatter. A slow noise field (`thicket` in `vegetation.ts`) says where wood is at all;
+inside it plants stand in clumps (`clump`), the tallest in the middle and lower ones
+towards the edge, with bushes at the wood's rim and clearings between. Bushes thin out
+towards `SCRUB_LINE`, where the snow begins, and stop there. The simulation's `vegetation` field still decides whether and how
+much.
+
+Plants and boulders stand on the *drawn* mesh (`surfaceAt`). They used to take the raw
+height of their cell, which the mesher smooths away: they hovered beside their
+shadows, and some stood in the sea.
 
 ## Verb effects
 

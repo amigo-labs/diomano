@@ -21,9 +21,12 @@
 
 import * as THREE from "three";
 import type { Sim } from "../main";
+import { settings } from "../settings";
 import { CLOUD_NOISE_GLSL, SKY_GLSL } from "./atmosphere";
-import { TERRAIN_GOD } from "./palette";
+import { NOISE } from "./noise";
+import { TERRAIN_GOD, floodColour } from "./palette";
 import { BASE_RADIUS, HEIGHT_TO_RADIUS } from "./scale";
+import { SHADOW_GLSL, SHADOW_LAYER } from "./shadow";
 import { SURF_GLSL } from "./surf";
 import type { View } from "./view";
 
@@ -140,6 +143,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uSurge;
   uniform float uPeakShow;
+  uniform vec3 uFlood;
   varying float vPeakAltitude;
 
   // CC0 surface textures (docs/ASSETS.md). uTexMix is 0 until every map has
@@ -155,20 +159,38 @@ const FRAGMENT_SHADER = /* glsl */ `
   ${CLOUD_NOISE_GLSL}
   ${SKY_GLSL}
   ${SURF_GLSL}
+  ${SHADOW_GLSL}
+
+  /**
+    Does this pixel, or any of the three it is shaded with, exceed 't'?
+
+    Textures below are fetched only where they show. The hardware picks a mip
+    level by comparing neighbours in a two by two block, so a branch around a
+    fetch has to be taken by all four or by none; asking for the block instead
+    of the pixel is what guarantees it. The alternative, explicit gradients,
+    is right too and cost twice as much as every fetch it saved.
+  */
+  bool dioAny(float v, float t) {
+    return v + fwidth(v) > t;
+  }
 
   // Triplanar sample: the quadsphere has no UV atlas (slope/height texturing
   // exists precisely to avoid one), so textures are projected along the three
   // world axes and blended by the geometric normal. The sharp weight power
   // keeps the blend zones narrow enough that the projections never read as
-  // ghosting.
+  // ghosting — and narrow enough that most of the planet needs one projection
+  // or two, so the ones that would not be seen are not fetched.
   vec3 dioTriplanar(sampler2D t, vec3 p, vec3 nrm, float scale) {
     vec3 w = abs(nrm);
     w = w * w;
-    w = w * w;
+    w = max(w * w / dot(w, w) - 0.03, 0.0);
     w /= (w.x + w.y + w.z);
-    return texture2D(t, p.yz * scale).rgb * w.x
-         + texture2D(t, p.xz * scale).rgb * w.y
-         + texture2D(t, p.xy * scale).rgb * w.z;
+    vec3 q = p * scale;
+    vec3 c = vec3(0.0);
+    if (dioAny(w.x, 0.0)) c += texture2D(t, q.yz).rgb * w.x;
+    if (dioAny(w.y, 0.0)) c += texture2D(t, q.xz).rgb * w.y;
+    if (dioAny(w.z, 0.0)) c += texture2D(t, q.xy).rgb * w.z;
+    return c;
   }
 
   /*
@@ -221,7 +243,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     // Gentle: a tenth of the repeat over a dozen cells. Stronger drift hid the
     // tiling better and smeared the photograph into the same mush it was
     // meant to cure.
-    vec3 drift = vec3(dioNoise(p * 2.0), dioNoise(p * 2.0 + 17.0), dioNoise(p * 2.0 - 9.0)) - 0.5;
+    vec3 drift = dioNoise4(p * 2.0).xyz - 0.5;
     return p + drift * 0.035;
   }
   /**
@@ -235,8 +257,9 @@ const FRAGMENT_SHADER = /* glsl */ `
   */
   vec3 dioSurfaceMap(sampler2D t, vec3 p, vec3 nrm, float scale, float invMean, float detail, float strength) {
     vec3 coarse = clamp(dioTriplanar(t, p, nrm, scale) * invMean, 0.22, 2.4);
-    if (detail > 0.004) {
-      vec3 near = clamp(dioTriplanar(t, dioNearPoint(p), nrm, scale * DIO_NEAR_SCALE) * invMean, 0.45, 1.8);
+    if (dioAny(detail, 0.004)) {
+      vec3 near = dioTriplanar(t, dioNearPoint(p), nrm, scale * DIO_NEAR_SCALE) * invMean;
+      near = clamp(near, 0.45, 1.8);
       coarse = mix(coarse, near, detail * 0.85);
     }
     // Up close the map is allowed to be the picture; from orbit it is a tint.
@@ -247,9 +270,98 @@ const FRAGMENT_SHADER = /* glsl */ `
     return mix(vec3(1.0), coarse, mix(DIO_TEX_CONTRAST, strength, detail));
   }
 
-  /** Luminance of the near layer, for the bump that lights it. */
-  float dioFineLum(sampler2D t, vec3 p, vec3 nrm, float scale, float invMean) {
-    return dot(dioTriplanar(t, dioNearPoint(p), nrm, scale * DIO_NEAR_SCALE), vec3(0.299, 0.587, 0.114)) * invMean;
+  /**
+    What each kind of ground is made of, as a height field: the thing that tells
+    grass from sand from rock with the colour taken away.
+
+    There used to be one relief for all of them, isotropic noise at the grain's
+    own scale plus the photograph's light and dark read as height. Whatever the
+    material, the light then fell on the same lumps, and a planet of the same
+    lumps in five colours is semolina. These have nothing in common on purpose:
+    one is combed, one is rippled, one is broken into plates, one is smooth.
+
+    Heights are in radii. 'near' fades what is finer than a pixel from afar.
+  */
+  const vec3 DIO_WIND = vec3(0.62, 0.48, -0.62);
+
+  /// Stretched along the wind: a field of streaks rather than of blobs.
+  vec3 dioCombed(vec3 p, float pull) {
+    return p - DIO_WIND * dot(p, DIO_WIND) * pull;
+  }
+
+  /// Blades, lying over with the wind, in tufts. 0..1.
+  float dioGrassField(vec3 p) {
+    vec3 q = dioCombed(p, 0.80);
+    return dioNoise(q * 640.0) * 0.55 + dioNoise(q * 270.0 + 5.0) * 0.45;
+  }
+
+  /**
+    Wind ripples: long parallel crests that wander, fork and die out. 0..1.
+    Two trains, because planes cut a ball into rings round their own axis; each
+    is used where the other one's rings would show.
+  */
+  float dioSandField(vec3 p) {
+    vec4 w = dioNoise4(p * 34.0);
+    float wander = (w.x - 0.5) * 11.0;
+    float a = sin(dot(p, vec3(0.81, 0.31, 0.50)) * 1250.0 + wander);
+    float b = sin(dot(p, vec3(-0.36, 0.90, -0.24)) * 1250.0 + wander);
+    float other = smoothstep(0.55, 0.75, abs(dot(normalize(p), vec3(0.81, 0.31, 0.50))));
+    float crest = 0.5 + 0.5 * mix(a, b, other);
+    return crest * crest * smoothstep(0.22, 0.60, w.y);
+  }
+
+  /**
+    Broken rock: x is height, y is 1 in a joint.
+
+    Space is cut by three sets of planes that are not square to one another,
+    each course set off against the last, and a gentle warp keeps the cuts from
+    running true for long. What the ground's surface slices out of that is
+    angular blocks. Every block sits a little higher or lower than its
+    neighbour and tilts its own way, so the light finds a facet on each; noise
+    alone, however folded, only ever draws round lines.
+  */
+  const mat3 DIO_JOINTS = mat3(0.83, -0.35, 0.28, 0.22, 0.90, -0.47, -0.52, 0.18, 0.86);
+  vec2 dioBlocks(vec3 p) {
+    vec3 q = DIO_JOINTS * p + (dioNoise4(p * 0.55).xyz - 0.5) * 1.0 + (dioNoise4(p * 2.3).xyz - 0.5) * 0.35;
+    q.x += 0.37 * floor(q.y);
+    q.z += 0.61 * floor(q.x);
+    q.y += 0.29 * floor(q.z);
+    vec3 id = floor(q);
+    vec3 f = q - id;
+    vec4 own = textureLod(uNoise, (id + 0.5) / 64.0, 0.0);
+    vec3 e = min(f, 1.0 - f);
+    float edge = min(e.x, min(e.y, e.z));
+    // Some joints gape and some are shut.
+    float joint = (1.0 - smoothstep(0.0, 0.03 + 0.08 * own.w, edge)) * smoothstep(0.30, 0.62, own.w);
+    return vec2(own.x * 0.55 + dot(f - 0.5, own.yzw - 0.5) * 0.9, joint);
+  }
+  vec2 dioRockField(vec3 p) {
+    vec2 big = dioBlocks(p * 44.0);
+    vec2 small = dioBlocks(DIO_TURN * p * 121.0);
+    return vec2(big.x + small.x * 0.26 - big.y * 0.22, max(big.y, small.y * 0.45));
+  }
+
+  /// Drifts: long, low and smooth, laid by the same wind. 0..1.
+  float dioSnowField(vec3 p) {
+    vec3 q = dioCombed(p, 0.72);
+    return dioNoise(q * 46.0) * 0.72 + dioNoise(q * 118.0 + 9.0) * 0.28;
+  }
+
+  /// Clods, drawn apart by drying: rounded, with gaps. 0..1.
+  float dioSoilField(vec3 p) {
+    vec4 a = dioNoise4(p * 190.0);
+    return smoothstep(0.0, 0.16, abs(a.x - 0.5)) * 0.7 + a.y * 0.3;
+  }
+
+  /// Everything above in its proportions. 'v' is grass, sand, rock, snow.
+  float dioRelief(vec3 p, vec4 v, float soil, float near, float mid) {
+    float h = 0.0;
+    if (v.x * near > 0.02) h += dioGrassField(p) * 0.00075 * v.x * near;
+    if (v.y * near > 0.02) h += dioSandField(p) * 0.00052 * v.y * near;
+    if (v.z * mid > 0.02) h += dioRockField(p).x * 0.0040 * v.z * mid;
+    if (v.w * mid > 0.02) h += dioSnowField(p) * 0.0052 * v.w * mid;
+    if (soil * near > 0.02) h += dioSoilField(p) * 0.00080 * soil * near;
+    return h;
   }
 
   // The five materials of world.rs: rock, sand, soil, ash, swamp.
@@ -268,27 +380,19 @@ const FRAGMENT_SHADER = /* glsl */ `
   const float SPLAT_SHARP = 4.0;
 
   /**
-    A ridged reading of the noise: creases where the raw field crosses its
-    midpoint. Value noise on its own is all bellies — smooth blobs the size of
-    half a cell, which is exactly what the ground read as: blur. Folded, the
-    same field has edges, and a material boundary pushed around by it gets
-    corners instead of bulges.
-  */
-  float dioRidged(vec3 p) {
-    return 1.0 - abs(2.0 * dioNoise(p) - 1.0);
-  }
+    The offset each material weight is pushed by. Mostly a *slow* field — patches
+    four or five cells across — with a creased one riding on it. The slow part is
+    what makes the ground come in regions: a meadow, a beach, an outcrop, each
+    big enough to be recognised as one thing. Offsets at cell frequency alone
+    shredded every material into flecks of every other, and a fleck of grass
+    beside a fleck of sand beside a fleck of rock is camouflage, not terrain.
 
-  /**
-    The offset a material weight is pushed by. Mostly a *slow* field — patches
-    four or five cells across — with the creased field above riding on it. The
-    slow part is what makes the ground come in regions: a meadow, a beach, an
-    outcrop, each big enough to be recognised as one thing. Offsets at cell
-    frequency alone shredded every material into flecks of every other, and a
-    fleck of grass beside a fleck of sand beside a fleck of rock is camouflage,
-    not terrain.
+    The creases are a ridged reading of the noise: value noise on its own is all
+    bellies, smooth blobs the size of half a cell. Folded, the same field has
+    edges, and a boundary pushed around by it gets corners instead of bulges.
   */
-  float dioSplatNoise(vec3 q) {
-    return 0.65 * dioNoise(q * 11.0) + 0.35 * dioRidged(q * 46.0);
+  vec4 dioSplatNoise(vec3 q) {
+    return 0.65 * dioNoise4(q * 11.0) + 0.35 * (1.0 - abs(2.0 * dioNoise4(q * 46.0) - 1.0));
   }
 
   /*
@@ -313,11 +417,13 @@ const FRAGMENT_SHADER = /* glsl */ `
     // One offset per material, so no two boundaries break up in the same place.
     // 46 is a little over a cell at N = 64: fine enough to read as material,
     // coarse enough that a texel still covers less than a noise cell.
-    float nr = dioSplatNoise(up);
-    float ns = dioSplatNoise(up + vec3(31.7, 11.3, 57.1));
-    float no = dioSplatNoise(up + vec3(-19.4, 63.2, 27.9));
-    float na = dioSplatNoise(up + vec3(48.6, -37.1, 9.5));
-    float nw = dioSplatNoise(up + vec3(7.2, 24.8, -51.3));
+    vec4 offset = dioSplatNoise(up);
+    float nr = offset.x;
+    float ns = offset.y;
+    float no = offset.z;
+    float na = offset.w;
+    // Four channels, five materials: swamp takes a mix of two of them.
+    float nw = 0.5 + (offset.x - offset.z) * 0.7;
     float r = pow(max(raw.x + (nr - 0.5) * SPLAT_SPREAD, 0.0), SPLAT_SHARP);
     float s = pow(max(raw.y + (ns - 0.5) * SPLAT_SPREAD, 0.0), SPLAT_SHARP);
     float o = pow(max(raw.z + (no - 0.5) * SPLAT_SPREAD, 0.0), SPLAT_SHARP);
@@ -336,12 +442,30 @@ const FRAGMENT_SHADER = /* glsl */ `
     swamp = m / total;
   }
 
+  // How steep (1 - cos) a bank has to be before it holds no sand: it starts to
+  // let go at 10 degrees and is bare rock at 18.
+  const float CRAG_FROM = 0.015;
+  const float CRAG_FULL = 0.050;
+
   void main() {
     vec3 up = normalize(vWorld);
     vec3 n = normalize(vNormal);
     // Slope- and height-based texturing (§7.3): steep reads as rock, flat as
     // grass, high as snow. Avoids UV-mapping a quadsphere entirely.
     float slope = 1.0 - clamp(dot(n, up), 0.0, 1.0);
+
+    vec3 viewDir = normalize(uCameraPosition - vWorld);
+    // Ground against air at the limb; see the end of main.
+    float limb = 1.0 - smoothstep(0.12, 0.62, max(dot(up, viewDir), 0.0));
+
+    // The bottom of the open sea. The water over it is opaque to half a percent
+    // (water.ts), so what is computed here is what nobody sees, and it used to
+    // be most of the ground on screen, at full price.
+    float below = -vAltitude * ${(1 / HEIGHT_TO_RADIUS).toFixed(1)};
+    if (!dioAny(-below, -130.0) && vAttrib.a * 2040.0 > 110.0 && vAttrib2.r < 0.002) {
+      gl_FragColor = vec4(0.02, 0.035, 0.035, 1.0);
+      return;
+    }
 
     // How close the eye is, 0 at orbit and 1 under the hand. Computed here
     // rather than beside the noise octaves that used to be its only reader:
@@ -353,8 +477,51 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec4 matW;
     float matSwamp;
     dioMaterialSplat(vAttrib3, up, matW, matSwamp);
+    float matDirt = matW.z + matW.w + matSwamp;
     vec3 albedo = MAT_ROCK * matW.x + MAT_SAND * matW.y + MAT_SOIL * matW.z
                 + MAT_ASH * matW.w + MAT_SWAMP * matSwamp;
+
+    // What covers what. Decided before anything is sampled, so that a map is
+    // fetched only where some of it will be seen.
+    //
+    // Fertility is potential; vegetation is what grew. Generation writes the
+    // first and leaves the second at 0, so meadow has to come from fertility
+    // or land is bare until trees appear.
+    float fert = vAttrib2.g;
+    float veg = vAttrib.g;
+    float above = 1.0 - smoothstep(-0.001, 0.002, -vAltitude);
+    // Sand at the waterline, not darkened grass — otherwise every island is
+    // a green sticker in a blue fill. Migrates with sea level (§7.3).
+    float shore = above * (1.0 - smoothstep(0.0004, 0.0075, vAltitude));
+    // Sand does not lie on a steep bank, the sea takes it: there the shore is
+    // the rock underneath. The noise breaks the change up into ledges.
+    float crag = smoothstep(CRAG_FROM, CRAG_FULL, slope + (dioNoise(up * 58.0) - 0.5) * 0.024);
+    float beach = shore * (1.0 - crag);
+    // Soil is grass whether or not it is fertile: bare brown read as dead ground
+    // on an island that was only waiting for water. How *green* it is still says
+    // how fertile it is (meadowPatch).
+    float grassMask = max(fert, matW.z * 0.85) * above * (1.0 - beach) * (1.0 - smoothstep(0.16, 0.58, slope));
+    float rockBand = max(smoothstep(0.28, 0.68, slope), crag * max(shore, matW.y));
+    // Snowline inside the altitude the terrain can reach (amp 720 → 0.0576 R),
+    // and ragged: it comes down in the hollows and lets go of the ridges, where
+    // it used to be a contour line drawn round the summit.
+    float drift = dioNoise(up * 24.0) * 0.6 + dioNoise(up * 71.0) * 0.4 - 0.5;
+    float snow = smoothstep(0.034, 0.044, vAltitude + drift * 0.016) * (1.0 - smoothstep(0.16, 0.42, slope + drift * 0.12));
+    float bare = (1.0 - grassMask * 0.90) * (1.0 - rockBand) * (1.0 - snow) * (1.0 - beach);
+    // The same decision as shares of what is seen: grass, sand, rock, snow.
+    float upper = (1.0 - beach) * (1.0 - snow);
+    vec4 seen = vec4(
+      upper * (1.0 - rockBand) * grassMask * 0.90,
+      beach + bare * matW.y,
+      upper * rockBand + bare * matW.x,
+      (1.0 - beach) * snow);
+    // Blocks and joints only where rock has won the ground outright: a joint
+    // running on through turf or sand reads as a crack in the picture.
+    float outcrop = smoothstep(0.50, 0.86, seen.z);
+    float seenSoil = bare * (matW.z + matW.w);
+    float seenSwamp = matSwamp * upper * (1.0 - rockBand);
+    // How far off each structure can still be told from noise.
+    float midRange = 1.0 - smoothstep(0.7, 2.3, eyeDist);
 
     // Texture structure, keyed by the same material id and applied as a
     // modulation of the palette rather than a replacement for it — the colour
@@ -370,17 +537,19 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 tGrass = vec3(1.0);
     vec3 tSnow = vec3(1.0);
     if (uTexMix > 0.001) {
+      const float SEEN = 0.02;
+      vec3 tDirt = vec3(1.0);
       // The reciprocal of each map's own mean colour, measured over the files
       // in web/public/tex and recorded in docs/ASSETS.md. See dioSurfaceMap.
-      tRock = dioSurfaceMap(uTexRock, vWorld, n, 16.0, 3.33, detail, 1.3);
-      tSand = dioSurfaceMap(uTexSand, vWorld, n, 26.0, 1.31, detail, 1.1);
-      tGrass = dioSurfaceMap(uTexGrass, vWorld, n, 22.0, 2.26, detail, 0.9);
-      tSnow = dioSurfaceMap(uTexSnow, vWorld, n, 18.0, 1.08, detail, 1.2);
-      vec3 tDirt = dioSurfaceMap(uTexDirt, vWorld, n, 20.0, 2.44, detail, 0.9);
+      if (dioAny(bare * matW.x + rockBand, SEEN)) tRock = dioSurfaceMap(uTexRock, vWorld, n, 16.0, 3.33, detail, 0.9);
+      if (dioAny(bare * matW.y + beach, SEEN)) tSand = dioSurfaceMap(uTexSand, vWorld, n, 26.0, 1.31, detail, 0.55);
+      if (dioAny(grassMask, SEEN)) tGrass = dioSurfaceMap(uTexGrass, vWorld, n, 22.0, 2.26, detail, 0.65);
+      if (dioAny(snow, SEEN)) tSnow = dioSurfaceMap(uTexSnow, vWorld, n, 18.0, 1.08, detail, 0.35);
+      if (dioAny(bare * matDirt, SEEN)) tDirt = dioSurfaceMap(uTexDirt, vWorld, n, 20.0, 2.44, detail, 0.7);
       // The same weights as the palette, so structure and colour never disagree
       // about which material a fragment is. Soil, ash and swamp all take the
       // dirt map, as they did when this was a step chain on the material id.
-      vec3 t = tRock * matW.x + tSand * matW.y + tDirt * (matW.z + matW.w + matSwamp);
+      vec3 t = tRock * matW.x + tSand * matW.y + tDirt * matDirt;
       albedo *= mix(vec3(1.0), t, uTexMix);
     }
 
@@ -394,35 +563,12 @@ const FRAGMENT_SHADER = /* glsl */ `
     // mix dominated by the coarse pair was most of what looked like blur.
     float grain = n1 * 0.25 + n2 * 0.30 + n3 * 0.45;
 
-    // The finest octave above is ~3 cells wide, so up close the ground was a
-    // smooth fill — most of what read as plastic. Two micro octaves fade in
-    // with proximity (and only cost anything when the branch is taken); the
-    // fade keeps them from shimmering at orbit distance, where a texel would
-    // cover many noise cells.
-    float mid = dioNoise(up * 230.0);
-    float mc = 0.5;
-    float micro = 0.5;
-    if (detail > 0.001) {
-      mc = dioNoise(up * 620.0);
-      micro = mc * 0.6 + dioNoise(up * 1500.0) * 0.4;
-    }
-
     // The procedural grain is what the ground is made of from orbit, where
     // the maps are a tint. Up close the maps are the picture and the noise
     // steps back, or it lies over the photograph as a haze of blotches and
     // nothing in it can be recognised.
     float procedural = 1.0 - 0.9 * detail;
-    albedo *= 1.0 + (grain * 0.34 + (mid - 0.5) * 0.24 - 0.18) * procedural;
-    albedo *= 1.0 + (micro - 0.5) * 0.08 * detail;
-    // Speckle at texel scale, unfiltered: a hash per cell of a fine lattice,
-    // not interpolated. Interpolated noise cannot produce a hard grain at any
-    // frequency; this is the one term here that can, and it is what makes the
-    // ground under the hand read as granular rather than airbrushed. Faded
-    // with the square of proximity so it never shimmers from further out.
-    if (uTier > 1.5 && detail > 0.001) {
-      float speckle = dioHash(floor(up * 3000.0));
-      albedo *= 1.0 + (speckle - 0.5) * 0.05 * detail * detail;
-    }
+    albedo *= 1.0 + (grain - 0.5) * 0.26 * procedural;
     // Large-scale warm/cool drift, so no two regions of a continent are quite
     // the same colour — uniform albedo over a smooth mesh is the other half of
     // the plastic look.
@@ -444,49 +590,20 @@ const FRAGMENT_SHADER = /* glsl */ `
     // it re-lights the grain, it does not repaint the rock, grass and snow
     // masks below, which key on the geometric slope alone.
     vec3 bumped = n + tangent * (n1 - gx) * 3.5 + bitangent * (n1 - gy) * 3.5;
-    // Micro relief where the micro albedo already is: ground up close lights
-    // as granular material, not as a painted smooth surface.
-    if (detail > 0.001) {
-      float mx = dioNoise(normalize(up + tangent * 0.0018) * 620.0);
-      float my = dioNoise(normalize(up + bitangent * 0.0018) * 620.0);
-      bumped += (tangent * (mc - mx) + bitangent * (mc - my)) * 0.6 * detail;
-      // And the texture's own structure, lit: the fine layer's luminance
-      // gradient tilts the normal, so the sun picks out what was only colour.
-      // The dominant material's map, three more fetches, tier 2 and close.
-      if (uTier > 1.5 && uTexMix > 0.001) {
-        float step = 0.00025;
-        float l0; float lx; float ly;
-        if (matW.x >= matW.y && matW.x >= matW.z + matW.w + matSwamp) {
-          l0 = dioFineLum(uTexRock, vWorld, n, 16.0, 3.33);
-          lx = dioFineLum(uTexRock, vWorld + tangent * step, n, 16.0, 3.33);
-          ly = dioFineLum(uTexRock, vWorld + bitangent * step, n, 16.0, 3.33);
-        } else if (matW.y >= matW.z + matW.w + matSwamp) {
-          l0 = dioFineLum(uTexSand, vWorld, n, 26.0, 1.31);
-          lx = dioFineLum(uTexSand, vWorld + tangent * step, n, 26.0, 1.31);
-          ly = dioFineLum(uTexSand, vWorld + bitangent * step, n, 26.0, 1.31);
-        } else {
-          l0 = dioFineLum(uTexDirt, vWorld, n, 20.0, 2.44);
-          lx = dioFineLum(uTexDirt, vWorld + tangent * step, n, 20.0, 2.44);
-          ly = dioFineLum(uTexDirt, vWorld + bitangent * step, n, 20.0, 2.44);
-        }
-        bumped += (tangent * (l0 - lx) + bitangent * (l0 - ly)) * 1.6 * detail * uTexMix;
-      }
+    // And each material's own relief (dioRelief), by finite differences a pixel
+    // and a half apart at the closest zoom.
+    if (midRange > 0.001) {
+      const float e = 0.0006;
+      vec3 q = vWorld;
+      vec4 shape = vec4(seen.xy, outcrop, seen.w);
+      float h0 = dioRelief(q, shape, seenSoil, detail, midRange);
+      float hx = dioRelief(q + tangent * e, shape, seenSoil, detail, midRange);
+      float hy = dioRelief(q + bitangent * e, shape, seenSoil, detail, midRange);
+      bumped += (tangent * (h0 - hx) + bitangent * (h0 - hy)) / e;
     }
+    vec3 smoothN = n;
     n = normalize(bumped);
 
-    // Fertility is potential; vegetation is what grew. Generation writes the
-    // first and leaves the second at 0, so meadow has to come from fertility
-    // or land is bare until trees appear.
-    float fert = vAttrib2.g;
-    float veg = vAttrib.g;
-    float above = 1.0 - smoothstep(-0.001, 0.002, -vAltitude);
-    // Sand at the waterline, not darkened grass — otherwise every island is
-    // a green sticker in a blue fill. Migrates with sea level (§7.3).
-    float beach = above * (1.0 - smoothstep(0.0004, 0.0075, vAltitude));
-    // Soil is grass whether or not it is fertile: bare brown read as dead ground
-    // on an island that was only waiting for water. How *green* it is still says
-    // how fertile it is (meadowPatch).
-    float grassMask = max(fert, matW.z * 0.85) * above * (1.0 - beach) * (1.0 - smoothstep(0.16, 0.58, slope));
     vec3 meadow = vec3(0.30, 0.52, 0.11);
     vec3 dryGrass = vec3(0.47, 0.55, 0.17);
     vec3 canopy = vec3(0.15, 0.40, 0.08);
@@ -511,17 +628,16 @@ const FRAGMENT_SHADER = /* glsl */ `
     // same noise everything else uses. One flat rock colour was a third of
     // the plastic look on every cliff.
     float strata = dioNoise(up * 30.0 + vAltitude * vec3(120.0, 300.0, 190.0));
-    float rockBand = smoothstep(0.28, 0.68, slope);
     vec3 cliff = mix(vec3(0.30, 0.25, 0.20), vec3(0.47, 0.41, 0.33), strata);
     cliff *= mix(vec3(1.0), tRock * 2.1, uTexMix);
     albedo = mix(albedo, cliff, rockBand);
 
-    // Snowline inside the altitude the terrain can reach (amp 720 → 0.0576 R).
     // Snow is not one white: hollows go cold blue-grey, exposed crust goes
     // bright, and the micro grain gives it sparkle-scale structure up close.
-    float snow = smoothstep(0.032, 0.050, vAltitude) * (1.0 - smoothstep(0.2, 0.5, slope));
+    // The brightest of it stays short of white, or there is nothing left for
+    // the sun to do and a snowfield is a hole in the picture.
     vec3 snowCol =
-      mix(vec3(0.62, 0.70, 0.84), vec3(0.93, 0.95, 0.98), clamp(0.25 + grain * 0.7 + (micro - 0.5) * 0.5 * detail, 0.0, 1.0));
+      mix(vec3(0.50, 0.60, 0.77), vec3(0.80, 0.84, 0.90), clamp(0.25 + grain * 0.35 + (dioSnowField(vWorld) - 0.5) * 1.5, 0.0, 1.0));
     snowCol *= mix(1.0, dot(tSnow, vec3(0.299, 0.587, 0.114)), uTexMix);
     albedo = mix(albedo, snowCol, snow);
 
@@ -540,11 +656,50 @@ const FRAGMENT_SHADER = /* glsl */ `
     //
     // vAltitude is in radii; HEIGHT_TO_RADIUS is 8e-5, so 12500 converts back.
     float swash = dioSurf(-vAltitude * 12500.0, uTime, uSurge, dioNoise(up * 240.0) * 2.0 - 1.0);
-    swash *= beach;
+    swash *= shore;
     // Wet sand first — the water arrives before the foam does — then the foam
     // edge on top of it.
-    albedo = mix(albedo, wetSand * 0.86, swash * 0.65);
+    albedo = mix(albedo, mix(albedo * 0.55, wetSand * 0.86, beach), swash * 0.65);
     albedo = mix(albedo, vec3(0.90, 0.94, 0.96), smoothstep(0.45, 0.95, swash) * 0.75);
+
+    // The colour half of each structure: what lies in the gaps, and the few
+    // things that lie on top.
+    float pool = 0.0;
+    if (midRange > 0.001) {
+      if (seen.z > 0.02) {
+        // Cracks hold shadow and dirt; the plates between weather each its own way.
+        vec2 rock = dioRockField(vWorld);
+        vec3 worn = mix(vec3(0.80, 0.80, 0.84), vec3(1.16, 1.10, 1.00), rock.x) * (1.0 - 0.38 * rock.y);
+        albedo *= mix(vec3(1.0), worn, outcrop * midRange);
+        // Lichen, on some faces and not on others.
+        float lichen = smoothstep(0.60, 0.72, dioNoise(up * 63.0)) * smoothstep(0.45, 0.70, dioNoise(up * 310.0));
+        albedo = mix(albedo, vec3(0.47, 0.46, 0.22), lichen * seen.z * midRange * 0.55);
+      }
+      if (seen.x * detail > 0.02) {
+        float blades = dioGrassField(vWorld);
+        albedo *= 1.0 + (blades - 0.5) * 0.75 * seen.x * detail;
+        // Flowers, in drifts, where the ground is good.
+        vec4 f = dioNoise4(vWorld * 410.0);
+        float meadowy = smoothstep(0.52, 0.70, dioNoise(up * 31.0)) * smoothstep(0.10, 0.40, fert);
+        float flower = smoothstep(0.80, 0.86, f.x) * meadowy * seen.x * detail;
+        albedo = mix(albedo, f.y > 0.5 ? vec3(0.90, 0.88, 0.80) : vec3(0.92, 0.70, 0.16), flower);
+      }
+      if (seen.y * detail > 0.02) {
+        // Ripples sort the sand: pale on the crest, dark in the trough.
+        albedo *= 1.0 + (dioSandField(vWorld) - 0.3) * 0.24 * seen.y * detail;
+        vec4 f = dioNoise4(vWorld * 360.0);
+        float shell = smoothstep(0.84, 0.88, f.x) * seen.y * detail;
+        albedo = mix(albedo, f.y > 0.5 ? vec3(0.86, 0.80, 0.70) : vec3(0.34, 0.28, 0.22), shell * 0.8);
+      }
+      if (seenSoil * detail > 0.02) {
+        albedo *= 1.0 + (dioSoilField(vWorld) - 0.7) * 0.55 * seenSoil * detail;
+      }
+      if (seenSwamp > 0.02) {
+        // Black water standing between the hummocks, and it shines.
+        pool = smoothstep(0.50, 0.40, dioNoise(up * 66.0) * 0.7 + dioNoise(up * 170.0) * 0.3) * seenSwamp;
+        albedo = mix(albedo, vec3(0.035, 0.050, 0.030), pool * 0.85);
+      }
+    }
 
     // Standing water darkens the ground it sits on. Not a cyan wash.
     albedo *= 1.0 - clamp(vAttrib.a * 4.0, 0.0, 1.0) * 0.35;
@@ -563,11 +718,14 @@ const FRAGMENT_SHADER = /* glsl */ `
     if (uPeakShow > 0.0) {
       float doomed = step(0.0, vAltitude) * (1.0 - step(0.0, vPeakAltitude));
       float stripe = smoothstep(0.35, 0.5, abs(fract(dot(vWorld, vec3(1.0, 1.0, 1.0)) * 90.0) - 0.5));
-      float shore = 1.0 - smoothstep(0.0, 0.002, abs(vPeakAltitude));
-      vec3 warn = vec3(0.86, 0.24, 0.14);
-      albedo = mix(albedo, warn, doomed * stripe * 0.7 * uPeakShow);
-      // Orange rather than white: the beach and the surf are already pale.
-      albedo = mix(albedo, vec3(1.0, 0.52, 0.22), shore * step(0.0, vAltitude) * 0.8 * uPeakShow);
+      // The shore the wave will have, as a dashed line of constant width on
+      // screen. It used to be a band of altitude in pale orange, which on flat
+      // ground was metres of what looked like sand.
+      float across = abs(vPeakAltitude) / max(fwidth(vPeakAltitude), 1e-7);
+      float dash = smoothstep(0.30, 0.38, abs(fract(dot(vWorld, vec3(1.0, -1.0, 0.7)) * 46.0) - 0.5));
+      float shore = (1.0 - smoothstep(1.2, 2.2, across)) * (1.0 - dash);
+      albedo = mix(albedo, uFlood, doomed * stripe * 0.55 * uPeakShow);
+      albedo = mix(albedo, uFlood * 1.15, shore * step(0.0, vAltitude) * uPeakShow);
     }
 
     // Ocean floor: dark, so the sea is a body rather than a window — but only
@@ -601,14 +759,18 @@ const FRAGMENT_SHADER = /* glsl */ `
     albedo *= mix(1.0, exp(-depth * 0.0045), submerged);
     albedo = mix(albedo, vec3(0.04, 0.06, 0.05), smoothstep(12.0, 90.0, depth) * submerged);
 
-    float lambert = max(dot(n, uSunDirection), 0.0);
+    // The shadow is looked up from the smooth ground, not the bumped: a grain of
+    // sand does not move where a hill's shade falls. Ground facing away from the
+    // sun is dark already and asks for nothing.
+    float facing = dot(smoothN, uSunDirection);
+    float sunlit = facing > 0.0 ? dioShadow(vWorld, smoothN) : 1.0;
+    float lambert = max(dot(n, uSunDirection), 0.0) * sunlit;
     // Cloud shadows, from the same noise the cloud shell draws (§7.3 tier 2),
     // fading out with the shell as the camera comes in (view.ts, cloudFade) —
     // a shadow whose cloud has dissolved would crawl over the ground alone.
     if (uTier > 1.5) {
       lambert *= 1.0 - dioClouds(up, uCloudTime) * 0.28 * uCloudFade;
     }
-    vec3 viewDir = normalize(uCameraPosition - vWorld);
     // Soft camera-anchored fill so the night side stays readable (§7.2). Small:
     // it is there to keep the dark side legible, not to light the scene — and
     // kept below where it was, because a view-anchored term over matte ground
@@ -619,7 +781,10 @@ const FRAGMENT_SHADER = /* glsl */ `
     // The sun's colour follows its height over this ground, so the terminator
     // is a band of low amber light rather than noon cut off at a line.
     vec3 sun = dioSunColour(dot(up, uSunDirection));
-    vec3 lit = albedo * (lambert * sun + fill + sky * vec3(0.52, 0.66, 0.78));
+    // A shadow also hides some of the sky from the ground under it, and what is
+    // left there is the sky's blue.
+    sky *= mix(0.80, 1.0, sunlit);
+    vec3 lit = albedo * (lambert * sun * 1.12 + fill + sky * vec3(0.48, 0.65, 0.84));
 
     // Specular only where the material earns it — snow crust and the wet band
     // at the waterline. Land is otherwise matte; a uniform highlight on soil
@@ -628,11 +793,17 @@ const FRAGMENT_SHADER = /* glsl */ `
     float wet = beach * (1.0 - smoothstep(0.0, 0.003, vAltitude));
     // The gloss follows the water up the beach rather than sitting at a fixed
     // altitude: a wet band that never moves is the tell that it is painted on.
-    float glossMask = snow * 0.30 + max(wet, swash) * 0.35;
+    float glossMask = snow * 0.30 + max(wet, swash) * 0.35 + pool * 0.9;
     if (glossMask > 0.001) {
       vec3 h = normalize(uSunDirection + viewDir);
       float spec = pow(max(dot(n, h), 0.0), 56.0) * lambert;
       lit += spec * glossMask * sun;
+      // Single crystals catching the sun, a different few with every step.
+      if (snow * detail > 0.02) {
+        vec4 c = dioNoise4(vWorld * 1300.0);
+        float glint = smoothstep(0.86, 0.94, c.x) * pow(max(dot(normalize(n + (c.yzw - 0.5) * 1.6), h), 0.0), 24.0);
+        lit += glint * 1.6 * snow * detail * detail * lambert * sun;
+      }
     }
 
     // Lava, and it is emissive rather than lit: it *is* the light source, so it
@@ -673,7 +844,6 @@ const FRAGMENT_SHADER = /* glsl */ `
     // drown-into-air gradient (~0.6 at the tangent) instead of the 0.18 cap
     // that left the ground running crisp to the edge and the planet reading
     // as a disc.
-    float limb = 1.0 - smoothstep(0.12, 0.62, max(dot(up, viewDir), 0.0));
     lit = mix(lit, air.rgb, air.a * limb * 0.75);
 
     gl_FragColor = vec4(lit, 1.0);
@@ -684,9 +854,8 @@ const FRAGMENT_SHADER = /* glsl */ `
  * `maxAnisotropy` is `renderer.capabilities.getMaxAnisotropy()`. The camera
  * looks at the ground at a slant whenever it is close (`camera.ts` tilts it),
  * and the sphere curves away everywhere else, so without anisotropic filtering
- * mipmapping picks a blurred level over most of the frame. Sixteen taps along
- * the slant is the single cheapest sharpening available and costs nothing on
- * hardware of this decade.
+ * mipmapping picks a blurred level over most of the frame. `game.ts` asks for
+ * eight: past that the slant is too steep for anyone to be reading the ground.
  */
 export function createPlanet(sim: Sim, view: View, maxAnisotropy = 1): Planet {
   const group = new THREE.Group();
@@ -724,6 +893,7 @@ export function createPlanet(sim: Sim, view: View, maxAnisotropy = 1): Planet {
   };
 
   const material = new THREE.ShaderMaterial({
+    defines: { ...view.defines },
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
     uniforms: {
@@ -734,11 +904,16 @@ export function createPlanet(sim: Sim, view: View, maxAnisotropy = 1): Planet {
       uCloudTime: view.cloudTime,
       uTime: view.time,
       uSurge: view.surge,
+      uNoise: NOISE,
+      uShadowMap: view.shadowMap,
+      uShadowMatrix: view.shadowMatrix,
+      uShadowTexel: view.shadowTexel,
       uCloudFade: view.cloudFade,
       uWarning: view.warning,
       uSeaRadius: { value: BASE_RADIUS },
       uPeakRadius: { value: BASE_RADIUS },
       uPeakShow: { value: 0 },
+      uFlood: { value: new THREE.Color(...floodColour(false)) },
       uGodA: { value: new THREE.Color(...TERRAIN_GOD[0]) },
       uGodB: { value: new THREE.Color(...TERRAIN_GOD[1]) },
       uTier: { value: 2 },
@@ -786,7 +961,11 @@ export function createPlanet(sim: Sim, view: View, maxAnisotropy = 1): Planet {
   // vertices would be stale within a second. One that always contains the
   // planet costs nothing and never culls geometry that should be drawn.
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), BASE_RADIUS * 3);
-  group.add(new THREE.Mesh(geometry, material));
+  const ground = new THREE.Mesh(geometry, material);
+  // Hills shade the valleys behind them, and are what everything else's shadow
+  // is compared against.
+  ground.layers.enable(SHADOW_LAYER);
+  group.add(ground);
   /** Set by `refreshAll` until three has uploaded the whole buffer. */
   let fullUploadPending = false;
   position.onUpload(() => {
@@ -806,7 +985,7 @@ export function createPlanet(sim: Sim, view: View, maxAnisotropy = 1): Planet {
       // itself shows the peak then — and gone once no wave is left.
       const peak = sim.e.dio_next_peak_level();
       const phase = sim.e.dio_tide_phase();
-      const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 260);
+      const pulse = settings.calm ? 1 : 0.75 + 0.25 * Math.sin(performance.now() / 260);
       material.uniforms.uPeakShow!.value =
         peak === NO_PEAK ? 0 : phase === TIDE_TELEGRAPH ? pulse : phase === TIDE_IMPACT ? 0 : 0.6;
       material.uniforms.uPeakRadius!.value =

@@ -10,7 +10,13 @@
  * walker, thickest along the shore, wilder as the wave comes. So a player who
  * reads the swarm reads the rule.
  *
- * Every creature keeps one home cell. Swimming, wriggling and leaping are done
+ * They never leave the water. What the player sees is shapes under the surface:
+ * dark, dimmed by the water over them, eyes first. They rise when someone is
+ * near or the wave is coming, and stop just short of the air. That is why they
+ * are drawn after the sea and blend themselves into it by depth — behind the
+ * sea's own surface, which is all but opaque, they would not be seen at all.
+ *
+ * Every creature keeps one home cell. Swimming, wriggling and rising are done
  * in the vertex shader from that home and a seed, so a frame costs one draw call
  * and no matrices; the processor only looks for a new home for those whose
  * water has gone.
@@ -25,8 +31,11 @@ import type { View } from "./view";
 
 /** How many, by quality tier. */
 const SWARM = [500, 1400, 2000] as const;
-/** Depth that drowns: `TERRACE` in the simulation. */
-const DEADLY = 8;
+/**
+ * Water it takes to cover one, in height units. Shallower than this drowns a
+ * walker just as well, but a Nimmer there would lie in the sand.
+ */
+const COVER = 40;
 /** Ticks between looks at the coast: calm, and while a wave is moving it. */
 const REFRESH_CALM = 20;
 const REFRESH_WAVE = 5;
@@ -291,6 +300,8 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
 
   const material = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
+    // Over the sea (render order 1) and under the clouds (2); see the header.
+    transparent: true,
     uniforms: {
       uTime: view.time,
       uSunDirection: view.sunDirection,
@@ -310,6 +321,7 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
       varying vec3 vNormal2;
       varying vec3 vUp;
       varying vec3 vEye;
+      varying float vDeep;
       void main() {
         float wild = max(uWarning, uSurge);
         float fed = 1.0 - smoothstep(1.5, 3.5, uTime - aSeed.z);
@@ -327,13 +339,16 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
         // Tight enough that one living right on the shore stays in the water.
         float swim = uCell * (0.15 + 0.35 * fract(aSeed.y * 7.31));
 
-        // A leap every few seconds, oftener and higher as the wave comes.
-        float beat = fract(uTime * (0.16 + 0.22 * wild) + aSeed.x * 13.7);
-        float air = 0.24 + 0.16 * wild;
-        float t = clamp(beat / air, 0.0, 1.0);
-        float leap = 4.0 * t * (1.0 - t);
-        float pitch = beat < air ? (1.0 - 2.0 * t) * 0.9 : 0.0;
-        float lift = leap * uCell * (0.35 + 0.55 * wild);
+        float size = uCell * (0.20 + 0.12 * fract(aSeed.x * 5.17)) * step(0.001, aHome.w);
+
+        // Every few seconds one comes up, oftener as the wave comes, and turns
+        // back just under the surface.
+        float beat = fract(uTime * (0.10 + 0.20 * wild) + aSeed.x * 13.7);
+        float t = clamp(beat / (0.45 + 0.25 * wild), 0.0, 1.0);
+        float rise = 4.0 * t * (1.0 - t);
+        float pitch = t < 1.0 ? (1.0 - 2.0 * t) * 0.45 : 0.0;
+        // Depth of the body's middle: its thorns reach 0.45 above it.
+        float sunk = size * mix(1.05 - 0.35 * wild, 0.46, rise);
 
         // The wriggle runs down the body and is widest at the tail.
         vec3 p = position;
@@ -342,9 +357,13 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
         vec3 fwd = ahead * cos(pitch) + up * sin(pitch);
         vec3 top = up * cos(pitch) - ahead * sin(pitch);
         vec3 side = cross(top, fwd);
-        float size = uCell * (0.20 + 0.12 * fract(aSeed.x * 5.17)) * step(0.001, aHome.w);
-        vec3 centre = up * (aHome.w + lift + size * 0.04) + out1 * swim;
+        vec3 centre = up * (aHome.w - sunk) + out1 * swim;
         vec3 world = centre + (side * p.x + top * p.y + fwd * p.z) * size;
+        // Never above the waterline, whatever the pose: a snout that would break
+        // the surface is pressed flat against it from below.
+        float r = length(world);
+        world *= min(1.0, (aHome.w - size * 0.03) / max(r, 1e-4));
+        vDeep = max(aHome.w - r, size * 0.03);
 
         vColour = color;
         vNormal2 = side * normal.x + top * normal.y + fwd * normal.z;
@@ -359,6 +378,7 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
       varying vec3 vNormal2;
       varying vec3 vUp;
       varying vec3 vEye;
+      varying float vDeep;
       uniform vec3 uSunDirection;
       void main() {
         vec3 n = normalize(vNormal2) * (gl_FrontFacing ? 1.0 : -1.0);
@@ -372,13 +392,17 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
         float edge = pow(1.0 - max(dot(n, eye), 0.0), 3.0) * sky;
         lit += (vec3(0.32, 0.37, 0.39) * glint + vec3(0.05, 0.13, 0.16) * edge) * step(vColour.r, 0.1);
         // The eyes are their own light.
-        gl_FragColor = vec4(vColour.r > 1.0 ? vColour : lit, 1.0);
+        // The water between it and the air. The eyes carry further than the hide.
+        bool lamp = vColour.r > 1.0;
+        float seen = lamp ? exp(-vDeep * 40.0) : 0.90 * exp(-vDeep * 85.0);
+        gl_FragColor = vec4(lamp ? vColour : lit, seen);
       }
     `,
   });
 
   const swarm = new THREE.Mesh(geometry, material);
   swarm.name = "nimmer";
+  swarm.renderOrder = 1.5;
   swarm.frustumCulled = false;
 
   /** Where each lives, as a cell index; -1 is nowhere. */
@@ -398,7 +422,7 @@ export function createNimmer(sim: Sim, tier: number, view: View): Nimmer {
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
           const c = sim.idx(face, x, y);
-          if ((sim.water[c] ?? 0) < DEADLY) continue;
+          if ((sim.water[c] ?? 0) < COVER) continue;
           // Within a face only: a coast that runs along a cube edge is a cell
           // or two thinner there, which nobody will ever see.
           let distance = SHORE_REACH + 1;

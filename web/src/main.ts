@@ -31,8 +31,11 @@
  */
 
 import type { Game, GameOptions } from "./game";
+import { inputMode } from "./inputMode";
+import { settings } from "./settings";
+import type { VolumeControl } from "./settingsPanel";
 import { DEFAULT_VOLUME, KEY, remember, remembered, rememberedLevel } from "./storage";
-import { type LevelControl, type VolumeControl, createUi } from "./ui";
+import { type LevelControl, createUi } from "./ui";
 
 export const TIDE = { CALM: 0, TELEGRAPH: 1, IMPACT: 2, RECOVERY: 3, DONE: 4 } as const;
 
@@ -581,10 +584,6 @@ function assertLayout(
 // Bootstrap
 // ---------------------------------------------------------------------------
 
-// ---------------------------------------------------------------------------
-// Bootstrap
-// ---------------------------------------------------------------------------
-
 /**
  * Put the card up first, then load the game behind it.
  *
@@ -603,10 +602,17 @@ function boot(): void {
   // whatever it drew into the URL — a link that silently plays a different seed
   // is not shareable.
   const seedParam = Number.parseInt(params.get("seed") ?? "0x5EED", 16);
+  // The address beats the setting, and "Automatisch" gives a phone the light
+  // picture; how sharp it is drawn follows the machine (`renderer/resolution.ts`).
+  const tierParam = params.get("tier");
+  const tier: QualityTier =
+    tierParam === "1" || tierParam === "2"
+      ? (Number(tierParam) as QualityTier)
+      : settings.quality || (inputMode() === "touch" ? 1 : 2);
   const options: GameOptions = {
     seed: Number.isNaN(seedParam) ? 0x5eed : seedParam >>> 0,
     terrain: Number.parseInt(params.get("terrain") ?? "0", 10) || 0,
-    tier: params.get("tier") === "1" ? 1 : 2,
+    tier,
     ai: params.get("ai") !== "0",
   };
 

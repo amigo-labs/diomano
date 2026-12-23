@@ -35,6 +35,7 @@ import type { QualityTier } from "../main";
 import { CLOUD_NOISE_GLSL, SKY_GLSL } from "./atmosphere";
 import { readGlb } from "./geometry";
 import { SPECIES, buildingModels, floraModels, propModels } from "./models";
+import { NOISE } from "./noise";
 import {
   CHAMPION_ACCENT,
   LEADER_ACCENT,
@@ -48,6 +49,7 @@ import {
 } from "./palette";
 import { cellDirectionInto } from "./planet";
 import { BASE_RADIUS, HEIGHT_TO_RADIUS } from "./scale";
+import { SHADOW_GLSL, SHADOW_LAYER } from "./shadow";
 import type { View } from "./view";
 
 /** Vegetation density below which a cell grows a tree. */
@@ -93,6 +95,10 @@ const ROCK_DENSITY = 0.07;
 const SCREE_DENSITY = 0.3;
 /** Height units between a cell and its lowest neighbour that make it a slope. */
 const SCREE_RELIEF = 26;
+
+/** The drop to the next cell from which a shore is rock: 14 degrees, the middle
+ * of the terrain shader's `CRAG_FROM` to `CRAG_FULL`. */
+const CRAG_DROP = 75;
 /** Cells are sampled every N-th cell, so a full forest is legible not solid. */
 const SAMPLE_STRIDE = 2;
 /** Ticks between flora rebuilds. Vegetation grows over minutes, not frames. */
@@ -133,6 +139,21 @@ const PALM_FERTILITY = 60;
  * meadow by the terrain shader, never fertile enough to raise a tree.
  */
 const SCRUB_FERTILITY = 40;
+
+/**
+ * Height units above the sea over which scrub gives out: the lower edge of the
+ * terrain shader's snow, which starts at 0.034 radii less its raggedness.
+ */
+const SCRUB_LINE = 330;
+
+/**
+ * How closely a clump stands, in cells between neighbours, by species order
+ * (conifer, broadleaf, palm, scrub). Crowns touch and overlap: that is what
+ * makes a wood a wood and not a plantation.
+ */
+const CLUMP_SPACING = [0.2, 0.25, 0.34, 0.13] as const;
+/** The turn between one stem of a clump and the next: the golden angle. */
+const CLUMP_TURN = 2.39996;
 
 /** Walker flag bits, mirroring `world.rs`. */
 const WALKER_LEADER = 1 << 1;
@@ -226,6 +247,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     mesh.frustumCulled = false;
+    mesh.layers.enable(SHADOW_LAYER);
     mesh.count = 0;
     return mesh;
   };
@@ -276,6 +298,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_BLOCKS * 3), 3);
     mesh.frustumCulled = false;
+    mesh.layers.enable(SHADOW_LAYER);
     mesh.count = 0;
     return mesh;
   };
@@ -326,6 +349,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
   walkers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   walkers.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_WALKERS * 3), 3);
   walkers.frustumCulled = false;
+  walkers.layers.enable(SHADOW_LAYER);
   walkers.count = 0;
 
   /**
@@ -406,6 +430,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
   magnets.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   magnets.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(2 * 3), 3);
   magnets.frustumCulled = false;
+  magnets.layers.enable(SHADOW_LAYER);
   magnets.count = 0;
 
   /** The kit's three boulders, empty until `loadKit` has them. */
@@ -529,28 +554,50 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
    */
   const onFace = (f: number): number => (f < 0 ? 0 : f > sim.N ? sim.N : f);
 
+  const vertsPerEdge = Math.round(Math.sqrt(sim.vertsPerChunk));
+  const chunksPerEdge = sim.N / sim.chunkCells;
+  /** Radius of the drawn ground at one corner of a chunk, straight from the mesh. */
+  const cornerRadius = (chunk: number, i: number, j: number): number => {
+    // The first ring of a chunk is its skirt, hence the ones.
+    const v = (chunk * sim.vertsPerChunk + (j + 1) * vertsPerEdge + i + 1) * 3;
+    const p = sim.meshPositions;
+    return Math.hypot(p[v] ?? 0, p[v + 1] ?? 0, p[v + 2] ?? 0);
+  };
+
   /**
-   * Surface radius at a continuous face coordinate, bilinearly.
+   * Radius of the ground *as drawn* at a continuous face coordinate, bilinearly.
    *
-   * A walker moving across a slope should climb it, not step up at each cell
-   * boundary. Cell `i` is centred at `i + 0.5`, so the four cells bracketing a
-   * position are found by flooring `f - 0.5`.
+   * From the mesh, not from `sim.height`. The mesher averages and smooths
+   * (`mesh.rs`), so on a slope or a coast the drawn ground is not where the
+   * cell's own height says, and everything placed by the latter hovered or was
+   * buried there. Nobody could see it until the sun cast shadows: a bush and its
+   * shadow then stood a cell apart.
+   *
+   * Corners sit at whole coordinates, cell centres between them.
    */
+  const groundAt = (face: number, fx: number, fy: number): number => {
+    const x = Math.min(Math.floor(fx), sim.N - 1);
+    const y = Math.min(Math.floor(fy), sim.N - 1);
+    const cx = Math.floor(x / sim.chunkCells);
+    const cy = Math.floor(y / sim.chunkCells);
+    const chunk = (face * chunksPerEdge + cy) * chunksPerEdge + cx;
+    const i = x - cx * sim.chunkCells;
+    const j = y - cy * sim.chunkCells;
+    const tx = fx - x;
+    const ty = fy - y;
+    return (
+      (cornerRadius(chunk, i, j) * (1 - tx) + cornerRadius(chunk, i + 1, j) * tx) * (1 - ty) +
+      (cornerRadius(chunk, i, j + 1) * (1 - tx) + cornerRadius(chunk, i + 1, j + 1) * tx) * ty
+    );
+  };
+
+  /** The ground, or the water over it: what a figure or a house stands on. */
   const surfaceAt = (face: number, fx: number, fy: number): number => {
-    const last = sim.N - 1;
-    const gx = fx - 0.5;
-    const gy = fy - 0.5;
-    const x0 = Math.min(last, Math.max(0, Math.floor(gx)));
-    const y0 = Math.min(last, Math.max(0, Math.floor(gy)));
-    const x1 = Math.min(last, x0 + 1);
-    const y1 = Math.min(last, y0 + 1);
-    const tx = Math.min(1, Math.max(0, gx - x0));
-    const ty = Math.min(1, Math.max(0, gy - y0));
-    const r00 = radiusAt(face, x0, y0);
-    const r10 = radiusAt(face, x1, y0);
-    const r01 = radiusAt(face, x0, y1);
-    const r11 = radiusAt(face, x1, y1);
-    return r00 * (1 - tx) * (1 - ty) + r10 * tx * (1 - ty) + r01 * (1 - tx) * ty + r11 * tx * ty;
+    const ground = groundAt(face, fx, fy);
+    const x = Math.min(Math.floor(fx), sim.N - 1);
+    const y = Math.min(Math.floor(fy), sim.N - 1);
+    const wet = (sim.water[sim.idx(face, x, y)] ?? 0) > 0;
+    return wet ? Math.max(ground, radiusAt(face, x, y)) : ground;
   };
 
   /**
@@ -573,6 +620,63 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
   };
 
   /**
+   * Where things like to grow, 0..1 per cell: a slow field with a quicker one
+   * on it, over the sphere so that it runs on across the cube's edges.
+   *
+   * Plants seed next to plants. Scattered by an even hash, every meadow had its
+   * bushes at the same distance from one another, which is an orchard. With this
+   * there are thickets, a ragged edge to them, and open ground between.
+   *
+   * It shapes the *scatter* only. Whether a cell is forest is the simulation's
+   * to say, and every forested cell still shows at least one tree.
+   */
+  const thicket = new Float32Array(6 * sim.N * sim.N);
+  {
+    const lattice = (x: number, y: number, z: number, salt: number): number => {
+      const ix = Math.floor(x);
+      const iy = Math.floor(y);
+      const iz = Math.floor(z);
+      const ease = (t: number): number => t * t * (3 - 2 * t);
+      const fx = ease(x - ix);
+      const fy = ease(y - iy);
+      const fz = ease(z - iz);
+      let sum = 0;
+      for (let k = 0; k < 8; k++) {
+        const ox = k & 1;
+        const oy = (k >> 1) & 1;
+        const oz = k >> 2;
+        sum +=
+          hash01(ix + ox + 64, iy + oy + 64, iz + oz + 64, salt) *
+          (ox ? fx : 1 - fx) *
+          (oy ? fy : 1 - fy) *
+          (oz ? fz : 1 - fz);
+      }
+      return sum;
+    };
+    for (let face = 0; face < 6; face++) {
+      for (let y = 0; y < sim.N; y++) {
+        for (let x = 0; x < sim.N; x++) {
+          cellDirectionInto(dir, face, x + 0.5, y + 0.5, sim.N);
+          const slow = lattice(dir.x * 7, dir.y * 7, dir.z * 7, 101);
+          const quick = lattice(dir.x * 19, dir.y * 19, dir.z * 19, 102);
+          // Averages of averages crowd round the middle; stretched, so that
+          // there is such a thing as deep wood and such a thing as open field.
+          const t = Math.min(Math.max((slow * 0.6 + quick * 0.4 - 0.3) / 0.4, 0), 1);
+          thicket[(face * sim.N + y) * sim.N + x] = t * t * (3 - 2 * t);
+        }
+      }
+    }
+  }
+  /**
+   * The share of each species' stems that fit its budget, from the last rebuild.
+   *
+   * The rebuild walks the planet face by face, so a budget that simply ran out
+   * left the last faces bald. Thinning evenly instead costs every wood a few
+   * trees and no wood all of them.
+   */
+  const fits = [1, 1, 1, 1];
+
+  /**
    * Rebuild every species.
    *
    * # Two sources, deliberately
@@ -593,8 +697,80 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
   const rebuildFlora = (): void => {
     const counts = flora.map((variants) => variants.map(() => 0));
     const rockCounts = rocks.map(() => 0);
+    /** Stems asked for per species, whether or not they fitted. */
+    const wanted = [0, 0, 0, 0];
     const seaLevel = sim.e.dio_sea_level();
+    // The smoothed coast runs a little inside the cells' own; what the scatter
+    // drops beyond it would stand in the surf.
+    const shore = BASE_RADIUS + (seaLevel + 4) * HEIGHT_TO_RADIUS;
     const last = sim.N - 1;
+
+    /**
+     * One clump: the eldest in the middle, the rest wound outward from it and
+     * smaller the further they stand, as a thicket spreads from its first seed.
+     */
+    const clump = (
+      kind: number,
+      face: number,
+      x: number,
+      y: number,
+      stems: number,
+      veg: number,
+      lush: number,
+    ): void => {
+      const variants = flora[kind];
+      const variantCounts = counts[kind];
+      if (!variants || !variantCounts) return;
+      wanted[kind] = (wanted[kind] ?? 0) + stems;
+      const salt = 20 + kind * 40;
+      const cx = x + 0.5 + (hash01(face, x, y, salt) - 0.5) * SAMPLE_STRIDE;
+      const cy = y + 0.5 + (hash01(face, x, y, salt + 1) - 0.5) * SAMPLE_STRIDE;
+      const turn = hash01(face, x, y, salt + 2) * Math.PI * 2;
+      // Deep in a thicket a clump spreads until it meets the next one.
+      const spacing = (CLUMP_SPACING[kind] ?? 0.2) * (0.85 + lush * 0.9);
+      for (let stem = 0; stem < stems; stem++) {
+        const h = salt + 3 + stem * 4;
+        // The first always stands: a forested cell never looks bare.
+        if (stem > 0 && hash01(face, x, y, h) > (fits[kind] ?? 1)) continue;
+        const vary = hash01(face, x, y, h + 1);
+        const out = Math.sqrt(stem) * spacing * (0.8 + hash01(face, x, y, h + 2) * 0.7);
+        const angle = turn + stem * CLUMP_TURN + (vary - 0.5) * 0.9;
+        const jx = cx + Math.cos(angle) * out;
+        const jy = cy + Math.sin(angle) * out;
+        // Over the edge of its face is another face's ground. Dropped, not
+        // clamped: clamping stood them in a row along the seam.
+        if (jx < 0 || jy < 0 || jx > sim.N || jy > sim.N) continue;
+        const ground = groundAt(face, jx, jy);
+        if (ground < shore) continue;
+
+        const variant = Math.min(
+          variants.length - 1,
+          Math.floor(hash01(face, x, y, h + 3) * variants.length),
+        );
+        const mesh = variants[variant];
+        const n = variantCounts[variant] ?? 0;
+        if (!mesh || n >= (floraCaps[kind]?.[variant] ?? 0)) continue;
+        cellDirectionInto(dir, face, jx, jy, sim.N);
+        // A third of a cell, give or take: present in the silhouette, nowhere
+        // near competing with the relief. A palm stands taller than it is wide
+        // and scrub is barely there, which is most of what makes them read as
+        // different plants at all.
+        const bulk = kind === PALM ? 0.3 : kind === SCRUB ? 0.13 : 0.2;
+        const grown = kind === PALM || kind === SCRUB ? 0.05 : (veg / 255) * 0.16;
+        const age = 1.15 - 0.55 * Math.sqrt(stem / Math.max(stems, 4));
+        const scale = cellScale * (bulk + grown + vary * vary * 0.16) * age;
+        place(mesh, n, ground, scale, vary * Math.PI * 2);
+        // A spread of greens per species, so no stand is one colour, and the
+        // spreads do not overlap enough for two species to be mistaken for each
+        // other at range. Part of it belongs to the place: a wood has a colour.
+        const tint = 0.8 + vary * 0.24 + lush * 0.2;
+        if (kind === PALM) colour.setRGB(tint * 0.86, tint, tint * 0.55);
+        else if (kind === SCRUB) colour.setRGB(tint * 1.0, tint * 0.94, tint * 0.62);
+        else colour.setRGB(tint * 0.92, tint, tint * 0.78);
+        mesh.instanceColor?.setXYZ(n, colour.r, colour.g, colour.b);
+        variantCounts[variant] = n + 1;
+      }
+    };
 
     for (let face = 0; face < 6; face++) {
       for (let y = 0; y < sim.N; y += SAMPLE_STRIDE) {
@@ -613,13 +789,13 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
           // sparsely, and thickly wherever the ground falls away, so a cliff
           // has scree at its foot and a raised plateau a broken edge. Hashed by
           // cell, so a stone stays where it is until the ground under it moves.
+          const height = sim.height[c] ?? 0;
+          let lowest = height;
+          if (x > 0) lowest = Math.min(lowest, sim.height[sim.idx(face, x - 1, y)] ?? height);
+          if (x < last) lowest = Math.min(lowest, sim.height[sim.idx(face, x + 1, y)] ?? height);
+          if (y > 0) lowest = Math.min(lowest, sim.height[sim.idx(face, x, y - 1)] ?? height);
+          if (y < last) lowest = Math.min(lowest, sim.height[sim.idx(face, x, y + 1)] ?? height);
           if (rocks.length > 0) {
-            const height = sim.height[c] ?? 0;
-            let lowest = height;
-            if (x > 0) lowest = Math.min(lowest, sim.height[sim.idx(face, x - 1, y)] ?? height);
-            if (x < last) lowest = Math.min(lowest, sim.height[sim.idx(face, x + 1, y)] ?? height);
-            if (y > 0) lowest = Math.min(lowest, sim.height[sim.idx(face, x, y - 1)] ?? height);
-            if (y < last) lowest = Math.min(lowest, sim.height[sim.idx(face, x, y + 1)] ?? height);
             // Measured above the waterline: every coast drops into the sea, and
             // a beach is not a cliff for having a seabed beside it.
             const steep = height - Math.max(lowest, seaLevel) >= SCREE_RELIEF;
@@ -637,7 +813,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
                 const size = hash01(face, x, y, 15);
                 // Mostly small, now and then a landmark: the square skews it.
                 const scale = cellScale * (0.14 + size * size * 0.34);
-                place(mesh, n, surfaceAt(face, jx, jy), scale, pick * Math.PI * 2);
+                place(mesh, n, groundAt(face, jx, jy), scale, pick * Math.PI * 2);
                 const shade = 0.85 + hash01(face, x, y, 16) * 0.3;
                 mesh.instanceColor?.setXYZ(n, shade, shade * 0.97, shade * 0.92);
                 rockCounts[variant] = n + 1;
@@ -645,67 +821,37 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
             }
           }
 
-          let kind: number;
-          let stems: number;
+          const lush = thicket[(face * sim.N + y) * sim.N + x] ?? 0;
           if (material === MAT_SAND && above < BEACH_TOP && fert >= PALM_FERTILITY) {
-            // The beach fringe. One palm per sampled block at most: a palm is a
-            // silhouette, and a thicket of them is a hedge.
-            kind = PALM;
-            stems = 1;
+            // The beach fringe: twos and threes with sand between them. A palm
+            // is a silhouette, and a row of them is a fence.
+            // Where the bank is too steep for sand the shader draws rock.
+            if (lush > 0.5 && height - lowest < CRAG_DROP)
+              clump(PALM, face, x, y, 1 + Math.floor((lush - 0.5) * 7), 0, lush);
           } else if (veg >= VEGETATION_THRESHOLD) {
-            kind = treeAt(material, fert, above, vary0);
             // Denser cells get more stems rather than one bigger stem, so
             // density reads as density and not as gigantism.
-            stems = 1 + Math.floor((veg / 256) * 3);
+            const stems = Math.round((1.5 + (veg / 256) * 4) * (0.35 + lush * 1.2));
+            clump(treeAt(material, fert, above, vary0), face, x, y, Math.max(1, stems), veg, lush);
+            // Undergrowth at the wood's edge, where there is light for it.
+            if (lush < 0.6 && above < SCRUB_LINE) clump(SCRUB, face, x, y, 2, 0, lush);
           } else if (veg >= UNDERGROWTH_THRESHOLD || fert >= SCRUB_FERTILITY) {
-            kind = SCRUB;
-            stems = 1 + Math.floor(Math.max(veg, fert / 3) / 24);
-          } else {
-            continue;
-          }
-
-          // Which of the species' variants this cell grows: hashed, so a stand
-          // is a mix and a reload grows the same mix.
-          const variants = flora[kind];
-          const variantCounts = counts[kind];
-          if (!variants || !variantCounts) continue;
-          const variant = Math.min(
-            variants.length - 1,
-            Math.floor(hash01(face, x, y, 7) * variants.length),
-          );
-          const mesh = variants[variant];
-          if (!mesh) continue;
-          const cap = floraCaps[kind]?.[variant] ?? 0;
-
-          for (let stem = 0; stem < stems; stem++) {
-            let n = variantCounts[variant] ?? 0;
-            if (n >= cap) break;
-            // Offset inside the sampled block, so the lattice disappears.
-            const jx = onFace(x + 0.5 + (hash01(face, x, y, stem * 3 + 1) - 0.5) * SAMPLE_STRIDE);
-            const jy = onFace(y + 0.5 + (hash01(face, x, y, stem * 3 + 2) - 0.5) * SAMPLE_STRIDE);
-            cellDirectionInto(dir, face, jx, jy, sim.N);
-            const vary = hash01(face, x, y, stem * 3 + 3);
-            // A third of a cell, give or take: present in the silhouette,
-            // nowhere near competing with the relief. A palm stands taller than
-            // it is wide and scrub is barely there, which is most of what makes
-            // them read as different plants at all.
-            const bulk = kind === PALM ? 0.3 : kind === SCRUB ? 0.14 : 0.2;
-            const grown = kind === PALM || kind === SCRUB ? 0.06 : (veg / 255) * 0.16;
-            const scale = cellScale * (bulk + grown + vary * 0.1);
-            place(mesh, n, surfaceAt(face, jx, jy), scale, vary * Math.PI * 2);
-            // A spread of greens per species, so no stand is one colour, and
-            // the spreads do not overlap enough for two species to be mistaken
-            // for each other at range.
-            const tint = 0.82 + vary * 0.36;
-            if (kind === PALM) colour.setRGB(tint * 0.86, tint, tint * 0.55);
-            else if (kind === SCRUB) colour.setRGB(tint * 1.0, tint * 0.94, tint * 0.62);
-            else colour.setRGB(tint * 0.92, tint, tint * 0.78);
-            mesh.instanceColor?.setXYZ(n, colour.r, colour.g, colour.b);
-            n += 1;
-            variantCounts[variant] = n;
+            // Thickets on the good ground, and here and there one on its own.
+            // They thin out towards the snow instead of stopping at a line.
+            const cold = Math.max(0, above / SCRUB_LINE - 0.6) * 0.6;
+            const rich = lush + Math.max(veg / 256, fert / 1024) - cold;
+            if (above >= SCRUB_LINE) continue;
+            if (rich > 0.7) clump(SCRUB, face, x, y, 3 + Math.floor((rich - 0.7) * 26), 0, lush);
+            else if (vary0 < 0.04) clump(SCRUB, face, x, y, 1, 0, lush);
           }
         }
       }
+    }
+
+    for (let kind = 0; kind < fits.length; kind++) {
+      const budget = (floraCaps[kind] ?? []).reduce((a, b) => a + b, 0);
+      // A little under the budget: the two variants do not split evenly.
+      fits[kind] = Math.min(1, (budget * 0.94) / Math.max(wanted[kind] ?? 0, 1));
     }
 
     rocks.forEach((mesh, v) => {
@@ -1055,7 +1201,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
         place(
           pickupMesh,
           q,
-          radiusAt(d.face, d.x, d.y) + cellScale * 0.9,
+          surfaceAt(d.face, d.x + 0.5, d.y + 0.5) + cellScale * 0.9,
           cellScale * 0.5,
           (tick / 30) * 1.2,
         );
@@ -1075,7 +1221,7 @@ export function createVegetation(sim: Sim, tier: QualityTier, view: View): Veget
         const mx = sim.e.dio_magnet_x(player);
         const my = sim.e.dio_magnet_y(player);
         cellDirectionInto(dir, face, mx + 0.5, my + 0.5, sim.N);
-        place(magnets, m, radiusAt(face, mx, my), cellScale * 2.2, (tick / 30) * 0.35);
+        place(magnets, m, surfaceAt(face, mx + 0.5, my + 0.5), cellScale * 2.2, (tick / 30) * 0.35);
         colour.setRGB(...teamColour(MAGNET_TEAM, player));
         magnets.instanceColor?.setXYZ(m, colour.r, colour.g, colour.b);
         m += 1;
@@ -1122,6 +1268,10 @@ function hazedLambert(
   geometry: THREE.BufferGeometry | null,
   patch: ShaderPatch = {},
 ): THREE.MeshLambertMaterial {
+  // Lambert has no `defines` of its own; written into the source instead.
+  const defines = Object.keys(view.defines)
+    .map((name) => `#define ${name}`)
+    .join("\n");
   const { extra = "", walk, team = false, vertexHead = "", fragmentHead = "" } = patch;
   // `vertexColors` only when the geometry actually carries a `color`
   // attribute. It defines `USE_COLOR`, and `color_vertex.glsl` then runs
@@ -1146,6 +1296,10 @@ function hazedLambert(
     shader.uniforms.uWarning = view.warning;
     shader.uniforms.uCloudTime = view.cloudTime;
     shader.uniforms.uCloudFade = view.cloudFade;
+    shader.uniforms.uNoise = NOISE;
+    shader.uniforms.uShadowMap = view.shadowMap;
+    shader.uniforms.uShadowMatrix = view.shadowMatrix;
+    shader.uniforms.uShadowTexel = view.shadowTexel;
     let vertex = shader.vertexShader;
     vertex = inject(
       vertex,
@@ -1204,6 +1358,7 @@ function hazedLambert(
       fragment,
       "#include <common>",
       `#include <common>
+${defines}
        varying vec3 vDioWorld;
        uniform vec3 uSunDirection;
        uniform vec3 uCameraPosition;
@@ -1212,7 +1367,8 @@ function hazedLambert(
        uniform float uCloudFade;
        ${fragmentHead}
        ${CLOUD_NOISE_GLSL}
-       ${SKY_GLSL}`,
+       ${SKY_GLSL}
+       ${SHADOW_GLSL}`,
     );
     fragment = inject(
       fragment,
@@ -1229,6 +1385,10 @@ function hazedLambert(
          float dioShade = 1.0 - dioClouds(dioUp, uCloudTime) * 0.28 * uCloudFade;
          vec3 dioTint = dioSunColour(dioMu) / vec3(1.16, 1.08, 0.86);
          outgoingLight *= mix(vec3(0.42), dioTint * dioShade, dioDay);
+         // The sun's share only: what stands in a hill's shadow, or in its own,
+         // keeps the sky's light and turns towards the sky's colour.
+         float dioSun = dioShadow(vDioWorld, dioUp * 0.6 + uSunDirection * 0.8);
+         outgoingLight *= mix(vec3(0.46, 0.52, 0.62), vec3(1.0), dioSun);
        }
        ${extra}
        {
