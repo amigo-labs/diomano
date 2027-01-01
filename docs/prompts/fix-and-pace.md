@@ -1,6 +1,10 @@
 # Prompt: Fehler fixen, Verbesserungen vorschlagen, Pacing auf ≥ 10 Minuten
 
-Ein wiederverwendbarer Prompt für eine Agent-Session (Claude Code o. ä.). Ziel:
+**Erledigt.** Die fünf Regeländerungen, `just sweep` und `just play` sind gebaut
+(`docs/specs/pacing.md`); nicht noch einmal ausführen. Der Text bleibt als Beleg,
+unter welchen Vorgaben sie entstanden sind.
+
+Ein Prompt für eine Agent-Session (Claude Code o. ä.). Ziel:
 Fehler finden und beheben, Verbesserungen vorschlagen und das Pacing so ändern,
 dass ein Match **im Schnitt mindestens 10 Minuten** dauert — gemessen, nicht
 geschätzt. Alles unterhalb der Linie einfügen.

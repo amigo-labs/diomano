@@ -20,7 +20,7 @@ improvements**, and leave the repo in a state where every check is green.
 ## Read first, in this order
 
 1. `README.md` — layout, controls, what is deliberately absent.
-2. `PLAN.md` — what is done, the seven recorded decisions, and `## Next`.
+2. `PLAN.md` — what is done, the recorded decisions, and `## Next`.
 3. `docs/specs/determinism.md` — the rules and the four checks.
 4. The `docs/specs/*.md` file for whatever area you touch. `docs/HANDOFF.md`
    is the specification and wins every disagreement.
@@ -48,11 +48,10 @@ improvements**, and leave the repo in a state where every check is green.
   cause.
 - **Never skip, weaken or delete a test** to make it pass. A failing test is a
   bug report.
-- **Stay in scope.** No netcode transport, WebRTC, Durable Objects, lobby,
-  menus, settings screens or external assets (see README "What is not here"
-  and HANDOFF §7.5's CC0-only clause). The pacing rule changes in
-  `docs/specs/pacing.md` are designed but unimplemented; do not implement them
-  as a side effect of a "fix" — they move the fixtures and are their own task.
+- **Stay in scope.** No netcode transport, WebRTC, Durable Objects, lobby or
+  external assets (see README "What is not here" and HANDOFF §7.5's CC0-only
+  clause). A change of the game's rules or balance is not a "fix": it moves the
+  fixtures and is its own task.
 - **Performance claims need numbers.** §7.6's reference floor is an office
   machine with integrated graphics; a number from this machine is an upper
   bound, and you must say so.
@@ -68,6 +67,7 @@ just verify-cross
 just verify-lockstep
 just verify-boot
 just verify-input      # slow: software renderer
+just verify-ux
 just perf              # per-pass ms breakdown, save it
 ```
 
@@ -126,7 +126,7 @@ Before every push, all of this green, and paste the summary:
 ```sh
 just check
 just verify && just verify-cross && just verify-lockstep
-just verify-boot && just verify-input
+just verify-boot && just verify-input && just verify-ux
 just verify-match 00
 just perf
 ```
