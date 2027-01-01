@@ -633,10 +633,13 @@ pub extern "C" fn dio_replay(len: u32) -> u32 {
     for tick in 0..header.ticks {
         let mut buf = CommandBuf::new();
         loop {
-            if pending.is_none() {
-                pending = lines.find_map(|(i, line)| {
-                    powers::parse_log_command(line).map(|c| (i as u32 + 1, c))
-                });
+            if pending.is_none()
+                && let Some((i, line)) = lines.find(|(_, line)| powers::is_log_command(line))
+            {
+                let Some(c) = powers::parse_log_command(line) else {
+                    return i as u32 + 1;
+                };
+                pending = Some((i as u32 + 1, c));
             }
             match pending {
                 Some((line, c)) if c.tick < tick => return line,
@@ -660,7 +663,7 @@ pub extern "C" fn dio_replay(len: u32) -> u32 {
     if let Some((line, _)) = pending {
         return line;
     }
-    if let Some((i, _)) = lines.find(|(_, line)| powers::parse_log_command(line).is_some()) {
+    if let Some((i, _)) = lines.find(|(_, line)| powers::is_log_command(line)) {
         return i as u32 + 1;
     }
     *HASH_LEN.get() = (out / 3) as u32;
@@ -773,5 +776,15 @@ mod tests {
         assert_eq!(dio_replay(bytes.len() as u32), 6, "the out-of-order command was not reported");
         assert_eq!(dio_replay_hash_count(), 0, "a failed replay left hashes behind");
         assert_eq!(powers::replay(bad).err().map(|e| e.line), Some(6));
+
+        // A command cut short is an error too, not a line to skip: the replay
+        // would report hashes for a match that was never played.
+        let cut = "seed 4242\nn 64\nterrain 1\nticks 300\n\
+                   c 10 0 2 4 32 32 0\nc 40 0 1 4 30\n";
+        let bytes = cut.as_bytes();
+        LOG.get()[..bytes.len()].copy_from_slice(bytes);
+        assert_eq!(dio_replay(bytes.len() as u32), 6, "the broken command was not reported");
+        assert_eq!(dio_replay_hash_count(), 0, "a failed replay left hashes behind");
+        assert_eq!(powers::replay(cut).err().map(|e| e.line), Some(6));
     }
 }

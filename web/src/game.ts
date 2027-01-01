@@ -540,6 +540,9 @@ export function startGame(canvas: HTMLCanvasElement, sim: Sim, options: GameOpti
   });
 
   function renderFrame(alpha: number, dtMs: number): void {
+    // A gamepad sends no event for `cancelIntro` to listen to.
+    const { turn, lift, zoom } = keys.stick;
+    if (turn !== 0 || lift !== 0 || zoom !== 0 || hand.working() !== 0) cancelIntro();
     // The camera goes first. Everything below reads its matrix — the shared
     // view uniforms, the hand's pick ray, the trail's unprojection — and
     // running it last meant all of them used the previous frame's view. With

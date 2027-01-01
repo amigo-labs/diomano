@@ -828,10 +828,17 @@ pub fn parse_log_header(src: &str) -> Result<LogHeader, ParseError> {
     Ok(LogHeader { cfg, ticks })
 }
 
+/// Whether a line is meant as a command, so that one [`parse_log_command`]
+/// cannot read is an error and not a comment.
+#[must_use]
+pub fn is_log_command(line: &str) -> bool {
+    line.trim_start().starts_with("c ")
+}
+
 /// Parse one `c <tick> <player> <verb> <face> <x> <y> <modifier>` line.
 ///
-/// Returns `None` for any line that is not a command, so callers can feed the
-/// whole file through without pre-filtering.
+/// Returns `None` for any line that is not a well-formed command. A replay asks
+/// [`is_log_command`] first: a command cut short must stop it, not be skipped.
 #[must_use]
 pub fn parse_log_command(line: &str) -> Option<Command> {
     let rest = line.trim().strip_prefix("c ")?;
@@ -885,10 +892,11 @@ pub fn replay(
     // report hashes, and have applied a fraction of the log.
     let mut pending: alloc::vec::Vec<Command> = alloc::vec::Vec::new();
     for (i, line) in src.lines().enumerate() {
-        let Some(c) = parse_log_command(line) else {
+        if !is_log_command(line) {
             continue;
-        };
+        }
         let line_no = i as u32 + 1;
+        let c = parse_log_command(line).ok_or_else(|| err(line_no, "malformed command"))?;
         if pending.last().is_some_and(|prev| c.tick < prev.tick) {
             return Err(err(line_no, "command is out of tick order"));
         }

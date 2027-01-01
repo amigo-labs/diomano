@@ -109,9 +109,19 @@ async function open(part, contextOptions, init) {
 }
 
 async function desktop() {
-  const { page, read, becomes, tick, ticks, check, hand, markOnScreen } = await open("desktop", {
-    viewport: { width: 800, height: 600 },
-  });
+  const { page, read, becomes, tick, ticks, check, hand, markOnScreen } = await open(
+    "desktop",
+    { viewport: { width: 800, height: 600 } },
+    () => {
+      window.audioContexts = [];
+      window.AudioContext = class extends window.AudioContext {
+        constructor() {
+          super();
+          window.audioContexts.push(this);
+        }
+      };
+    },
+  );
 
   // --- the title card and the settings ------------------------------------
   await page.click("#title-more summary");
@@ -139,6 +149,15 @@ async function desktop() {
   await page.click("#title-hint");
   await ticks(3);
   check("the start button starts the match", (await tick()) >= 3);
+  // Pressed while the title card is still fading out (650 ms).
+  await page.keyboard.press("p");
+  const pausedInTheFade = (await page.locator("#title").count()) === 0;
+  await page.waitForTimeout(900);
+  check(
+    "a pause right after the start keeps its card",
+    pausedInTheFade && (await page.locator(".overlay.pause").count()) === 1,
+  );
+  await page.keyboard.press("p");
 
   // --- the first task, and what the preview promises -----------------------
   const { at, screen } = await markOnScreen();
@@ -267,6 +286,20 @@ async function desktop() {
     "the clearer colours apply at once",
     await read(() => document.body.classList.contains("contrast")),
   );
+
+  // --- sound after a phone call ---------------------------------------------
+  // iOS takes the sound away with a state of its own, "interrupted".
+  await read(() => {
+    const ctx = window.audioContexts[0];
+    Object.defineProperty(ctx, "state", { get: () => "interrupted" });
+    ctx.resume = () => {
+      window.resumed = true;
+      return Promise.resolve();
+    };
+  });
+  await page.keyboard.press("p");
+  await page.keyboard.press("p");
+  check("an interrupted sound comes back", await becomes(() => window.resumed === true));
   await page.locator(".hud-hint button").dispatchEvent("pointerdown");
   check(
     "a skipped lesson leaves and stays away",
@@ -381,6 +414,19 @@ async function gamepad() {
         buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
       };
       navigator.getGamepads = () => [window.pad];
+      // The tour's two-second wait, held here: it would run out before a slow
+      // renderer has drawn the frames the check needs.
+      const { setTimeout, clearTimeout } = window;
+      const TOUR = -1;
+      window.setTimeout = (fn, ms, ...rest) => {
+        if (ms !== 2000) return setTimeout(fn, ms, ...rest);
+        window.tour = true;
+        return TOUR;
+      };
+      window.clearTimeout = (id) => {
+        if (id === TOUR) window.tour = false;
+        else clearTimeout(id);
+      };
     },
   );
   const set = (i, on) =>
@@ -412,6 +458,14 @@ async function gamepad() {
   await frames();
   await press(0);
   check("A starts the match", await becomes(() => window.diomano.sim.e.dio_tick_count() > 3));
+  // The opening tour waits two seconds over the opponent and then pans home.
+  const waiting = await read(() => window.tour);
+  await axes([1, 0, 0, 0]);
+  check(
+    "the stick calls off the opening tour",
+    waiting && (await becomes(() => window.tour === false)),
+  );
+  await axes([0, 0, 0, 0]);
   await becomes(() => document.querySelector("#title") === null);
 
   const { at } = await markOnScreen();

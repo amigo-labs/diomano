@@ -100,7 +100,7 @@ there is no WebRTC, no signalling and no Durable Objects. The simulation already
 `tick(commands: &[Command])` and nothing else, so netcode is later a transport
 concern — and `just verify-cross` is the evidence that it will be worth starting.
 
-`PLAN.md` lists everything else that is missing, and the seven places where the
+`PLAN.md` lists everything else that is missing, and the places where the
 specification needed a decision. `docs/balance-research.md` records what the
 originals can and cannot tell us — the short version being that the numbers were
 never published, so every `[START]` has to be playtested rather than sourced.
