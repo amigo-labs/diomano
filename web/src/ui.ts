@@ -208,7 +208,10 @@ export function createUi(): Ui {
           removeEventListener("keydown", onKey);
           el.classList.add("overlay-hidden");
           // Remove after the fade so the canvas gets the pointer back.
-          setTimeout(clear, 650);
+          // Only this card: the pause may have put its own up by then.
+          setTimeout(() => {
+            if (overlay === el) clear();
+          }, 650);
           resolve();
         };
         // Enter starts the match from anywhere on the card — a key press is an
