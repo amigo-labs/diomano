@@ -109,7 +109,9 @@ export function createAudio(localPlayer = 0): Audio {
   return {
     async resume(): Promise<void> {
       ensure();
-      if (ctx && ctx.state === "suspended") await ctx.resume();
+      // Not only from "suspended": iOS calls a sound a phone call took away
+      // "interrupted", and it stayed silent for the rest of the visit.
+      if (ctx && ctx.state !== "running") await ctx.resume();
     },
 
     async suspend(): Promise<void> {
